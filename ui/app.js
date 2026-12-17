@@ -31,12 +31,25 @@ const S = {
 // id, so no two bots look alike and nothing is a letter placeholder. Bots can still
 // override with a real image via `avatar`.
 const AV_PALETTE = [
-  ["#e35b4f", "#2a0f0d"], ["#f0a03c", "#291703"], ["#e8578f", "#2a0a18"],
-  ["#8f6ff0", "#1b1030"], ["#4aa8e0", "#06192a"], ["#3fb98a", "#04241a"],
-  ["#d8c04a", "#26220a"], ["#d9705a", "#2b0f0a"], ["#7c8ef0", "#0f1430"],
-  ["#5ec9d6", "#04252a"], ["#c86fd6", "#240f2a"], ["#9db45c", "#1a2107"],
+  "#e35b4f", "#f0a03c", "#e8578f", "#8f6ff0", "#4aa8e0", "#3fb98a",
+  "#d8c04a", "#d9705a", "#7c8ef0", "#5ec9d6", "#c86fd6", "#9db45c",
 ];
-const AV_GLYPHS = ["◕", "✦", "❖", "◈", "▲", "◉", "✧", "❂", "⬢", "◐", "✺", "⬟", "☾", "✳", "◭", "❉"];
+// Multi-stroke character marks, not typographic glyphs: they stay legible at 30px
+// because the strokes are thick and the ink is near-white on a saturated fill.
+const AV_MARKS = [
+  (x) => `<circle cx="26" cy="30" r="4.4" fill="${x}"/><circle cx="46" cy="30" r="4.4" fill="${x}"/><path d="M26 44q10 8 20 0" stroke="${x}" stroke-width="5" fill="none" stroke-linecap="round"/>`,
+  (x) => `<path d="M36 18 52 48H20z" stroke="${x}" stroke-width="5" fill="none" stroke-linejoin="round"/><circle cx="36" cy="39" r="3.4" fill="${x}"/>`,
+  (x) => `<rect x="20" y="20" width="32" height="32" rx="9" stroke="${x}" stroke-width="5" fill="none"/><circle cx="30" cy="34" r="3.6" fill="${x}"/><circle cx="42" cy="34" r="3.6" fill="${x}"/>`,
+  (x) => `<circle cx="36" cy="36" r="15" stroke="${x}" stroke-width="5" fill="none"/><path d="M36 21v15l11 7" stroke="${x}" stroke-width="4.6" fill="none" stroke-linecap="round"/>`,
+  (x) => `<path d="M20 44 36 20l16 24" stroke="${x}" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 44h16" stroke="${x}" stroke-width="5" stroke-linecap="round"/>`,
+  (x) => `<rect x="21" y="24" width="30" height="24" rx="7" stroke="${x}" stroke-width="5" fill="none"/><path d="M36 18v6" stroke="${x}" stroke-width="5" stroke-linecap="round"/><circle cx="36" cy="36" r="3.4" fill="${x}"/>`,
+  (x) => `<path d="M36 19v34M19 36h34" stroke="${x}" stroke-width="5.5" stroke-linecap="round"/>`,
+  (x) => `<path d="M22 26h28M22 36h28M22 46h28" stroke="${x}" stroke-width="5" stroke-linecap="round"/>`,
+  (x) => `<path d="M24 50V26l12-8 12 8v24" stroke="${x}" stroke-width="5" fill="none" stroke-linejoin="round"/><circle cx="36" cy="38" r="3.4" fill="${x}"/>`,
+  (x) => `<circle cx="36" cy="36" r="14" stroke="${x}" stroke-width="5" fill="none"/><path d="M36 22v14h14" stroke="${x}" stroke-width="4.6" stroke-linecap="round" fill="none"/>`,
+  (x) => `<path d="M36 20c8 6 12 11 12 17a12 12 0 1 1-24 0c0-6 4-11 12-17z" stroke="${x}" stroke-width="5" fill="none" stroke-linejoin="round"/>`,
+  (x) => `<path d="M22 32h8l6-10 6 22 6-12h8" stroke="${x}" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+];
 
 function hashStr(s) {
   let h = 2166136261;
@@ -49,19 +62,12 @@ function hashStr(s) {
 
 function avatarFor(bot) {
   const h = hashStr(bot.id || bot.name || "bot");
-  const [bg, ink] = AV_PALETTE[h % AV_PALETTE.length];
-  const glyph = AV_GLYPHS[(h >>> 8) % AV_GLYPHS.length];
-  const rot = (h >>> 16) % 360;
+  const fill = AV_PALETTE[h % AV_PALETTE.length];
+  const mark = AV_MARKS[(h >>> 7) % AV_MARKS.length];
+  const ink = "#fdfdfd";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="${bg}"/><stop offset="1" stop-color="${bg}" stop-opacity=".62"/>
-    </linearGradient></defs>
-    <rect width="72" height="72" fill="url(#g)"/>
-    <g transform="rotate(${rot} 36 36)" fill="none" stroke="${ink}" stroke-width="3.4" stroke-linecap="round" opacity=".85">
-      <circle cx="36" cy="36" r="15" stroke-dasharray="4 7"/>
-    </g>
-    <text x="36" y="45" font-size="26" text-anchor="middle" fill="${ink}"
-      font-family="ui-sans-serif,system-ui" font-weight="600">${glyph}</text>
+    <rect width="72" height="72" fill="${fill}"/>
+    ${mark(ink)}
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
@@ -177,13 +183,6 @@ function onBotEvent(ev) {
       break;
   }
   renderHead();
-}
-
-// ── sidebar ───────────────────────────────────────────────────────────
-async function reloadBots() {
-  const { bots } = await api("/api/bots");
-  S.bots = bots;
-  renderBots();
 }
 
 function botAvatar(b) {

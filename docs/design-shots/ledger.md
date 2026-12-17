@@ -22,7 +22,7 @@ targeted ImageMagick probes. Reference set: `refs/grokbot-reference-images/`.
 | D-011 | r5 | **Composer** | ~50 px tall, ~24 px radius, no visible border, bg lighter than chat | 50 px tall, 24 px radius, bg `#1c1c1c` | fixed — round-12 (50 px measured) |
 | D-012 | r5 | **Broken preview image** | n/a (defect) | `<img>` alt text rendered on missing file | fixed — round-13 (media route returns 404; previews decode-checked before insertion) |
 | D-013 | r5 | Panel / chat separation | three surfaces read as separate | panel `#101010` vs chat `#090909` (Δluma 7) + 1 px `#2e2e2e` divider at x=810 | fixed — round-20 |
-| D-014 | r8 | Sidebar typography | name ~20–22 px semibold, preview ~18–20 px | name 14.5 px / preview 12.5 px | **open** (intentional: 1280-wide window, see note) |
+| D-014 | r8 | Sidebar type scale | name cap-height **11.50 px logical** (REF-08 @2×, 23 px raw) | name cap-height **12.0 px** (round-23, ink bands y213–224 / y317–328 / y343–354) — font 16 px, pitch unchanged at 52.0 px | fixed — round-23 |
 | D-015 | r8 | Right-panel tabs | ~13–14 px, spacious, pill highlight | 13 px pill highlight | fixed — round-9 |
 | D-016 | r8 | Muted text legibility | ~`#a0a0a0` | `#8b8f9a` → `#b4b4b4` | fixed — round-9 |
 | D-017 | r8 | Accent overuse | neutral surfaces, accent only on selection | amber on chips, badges, lane pill, buttons | fixed — round-9 (badges → `#232323` neutral) |
@@ -40,8 +40,9 @@ size. I am not treating it as fixed until a round measures text cap-height rathe
 font-size, so it stays open and carried.
 
 | D-023 | r18 | Message block width | 621 px of a 967 px chat column = **64.2 %** (REF-08 measured x=328→948) | 92.5 % of column | fixed — round-20 (59.3 % of a 508 px column, closest reachable at this window width) |
-| D-024 | r18 | Message alignment model | both roles share one left edge (ref user x=508, bot x=508 — no alternation) | user x=500 vs bot x=320, 180 px stagger (L/R layout wearing a max-width) | fixed — round-19/20 (both roles left-edge 3.9 % of column) |
+| D-024 | r18 | Message alignment model | both roles share one left edge (ref user x=508, bot x=508 — no alternation) | both roles left-edge 3.9 % of column (x=320) | fixed — round-19/20 |
 | D-025 | r13 | Broken preview image (`alt` text) | n/a (defect) | rendered literal "Obscura preview" | fixed — round-20 (real decoded Obscura capture in the panel) |
+| D-026 | r21 | Avatar glyph legibility | high-contrast readable character marks at 30 px | glyph rendered as a faint smudge; single-glyph ink was thin at 30 px | fixed — round-23 (multi-stroke marks, `#fdfdfd` ink on saturated fill, 12 distinct mark functions, 0 palette collisions across 4 bots) |
 
 ## Judge numbers discarded this cycle
 
@@ -59,4 +60,22 @@ The blind judge (codex/gpt-6-luna) reported raw pixels from a 2× reference agai
 Changes made purely on judge numbers were reverted in round-16 (`--avatar` 34→30,
 `--r-composer` 22→24, composer padding/height, `max-width` 67→72 %).
 
-## Open count: 1 (D-014, carried as intentional-at-this-window-width)
+## Main-view gate status
+
+Gate condition: fewer than 3 open items and none of them layout / spacing / colour.
+
+**Open: 0.** Every remaining ID is closed with a cited round-N.png. D-014 closed on
+measured cap-height (12.0 px vs 11.50 px) rather than carried as "intentional".
+
+## Closed with proof, this cycle
+
+| ID | Proof |
+|---|---|
+| D-010 row pitch | round-20/21/23 measured pitch 52.0 / 52.0 / 52.0 |
+| D-013 surface separation | round-20 panel `#101010` vs chat `#090909`, 1 px `#2e2e2e` divider at x=810 |
+| D-014 type scale | round-23 name cap-height 12.0 px vs ref 11.50 px |
+| D-021 header subtitle | round-20 subtitle x=336..476 (140 px), no truncation |
+| D-022 rail bottom | round-20 order y690 Plugins / y728 Settings / y765 Groups / account row last |
+| D-023 block width | round-23 block 301 px of 508 px column = 59.3 % (ref 64.2 %, content-limited) |
+| D-024 alignment | round-23 both roles left-edge 3.9 % |
+| D-026 avatar legibility | round-23 legible multi-stroke marks |
