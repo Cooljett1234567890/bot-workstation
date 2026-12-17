@@ -2,6 +2,7 @@
 // Everything here is presentation; all bot truth lives in the core over HTTP/WS.
 
 import { avatarSvg, avatarDataUri, avatarIdentity } from "/avatar.js";
+import { SHAPE_PATHS, SHAPE_EYES, SHAPE_VIEWBOX, SHAPE_NAMES } from "/avatar-shapes.js";
 
 if (typeof window !== "undefined" && !window.__TAURI__) document.body.classList.add("browser-chrome");
 
@@ -783,7 +784,7 @@ async function boot() {
   renderHead();
   renderRoutines();
   if (bots.length) await selectBot(bots[0].id);
-  else renderThread();
+  else { renderThread(); openOnboard(); }
   pollHealth();
   primeLanePreview();
   renderAccountRow();
@@ -969,6 +970,128 @@ function closeModal() {
 
 // ── static UI bits that live in JS (kept out of core) ─────────────────
 boot();
+
+
+// ── create-first-bot onboarding (AB- surface, REF-11) ────────────────
+const OB_COLORS = [
+  "#8c663f", "#eb4142", "#ee702f", "#f09e3a", "#5cc57b",
+  "#54b9a7", "#3b82f4", "#8a5bf4", "#e74898", "#777777",
+];
+const OB_SHAPES = ["blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop"];
+const OB = { color: 6, shape: "blob", name: "" };
+
+function flatAvatar(shapeKey, color, size) {
+  const body = SHAPE_PATHS[shapeKey] || SHAPE_PATHS.blob;
+  const e = SHAPE_EYES;
+  const rect = (cx) => {
+    const x = cx - e.width / 2, y = e.cy - e.height / 2;
+    return `<rect x="${x}" y="${y}" width="${e.width}" height="${e.height}" rx="${e.width / 2}"/>`;
+  };
+  return `<svg viewBox="${SHAPE_VIEWBOX}" width="${size}" height="${size}" aria-hidden="true">
+    <path d="${body}" fill="${color}"/>
+    <g fill="#fff" opacity=".96" transform="rotate(-7 ${e.leftCx} ${e.cy})">${rect(e.leftCx)}${rect(e.rightCx)}</g>
+  </svg>`;
+}
+
+function openOnboard() {
+  const root = document.getElementById("onboard");
+  if (!root) return;
+  root.hidden = false;
+  document.body.classList.add("onboarding");
+  renderOnboard();
+}
+function closeOnboard() {
+  const root = document.getElementById("onboard");
+  if (!root) return;
+  root.hidden = true;
+  document.body.classList.remove("onboarding");
+}
+window.__demoOnboard = () => openOnboard();
+
+function renderOnboard() {
+  const root = document.getElementById("onboard");
+  if (!root || root.hidden) return;
+  const color = OB_COLORS[OB.color];
+  const sw = OB_COLORS.map((c, i) =>
+    `<button class="ob-sw${i === OB.color ? " on" : ""}" data-i="${i}" style="background:${c}" title="Colour ${i + 1}"></button>`
+  ).join("");
+  const sh = OB_SHAPES.map((k) =>
+    `<button class="ob-sh${k === OB.shape ? " on" : ""}" data-shape="${k}" title="${SHAPE_NAMES[k] || k}">${flatAvatar(k, color, 34)}</button>`
+  ).join("");
+  root.innerHTML = `
+  <aside class="ob-side">
+    <div class="ob-traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+    <button class="ob-create" id="ob-create">
+      <span class="ob-create-av">${flatAvatar(OB.shape, color, 52)}</span>
+      <span>Create your first Bot</span>
+    </button>
+    <div class="ob-empty">No chats yet</div>
+    <div class="ob-me">
+      <span class="ob-me-av">${flatAvatar("blob", "#f2c230", 42)}</span>
+      <b>${escapeHtml(S.settings.account || "You")}</b>
+    </div>
+  </aside>
+  <main class="ob-main">
+    <header class="ob-head">
+      <span class="ob-head-av">${flatAvatar(OB.shape, color, 29)}</span>
+      <b>New Bot</b>
+    </header>
+    <div class="ob-form">
+      <div class="ob-preview">${flatAvatar(OB.shape, color, 93)}</div>
+      <div class="ob-swatches">${sw}</div>
+      <div class="ob-shapes">${sh}</div>
+      <label class="ob-name-label" for="ob-name">Name</label>
+      <input id="ob-name" class="ob-name" type="text" placeholder="New Bot" autocomplete="off" value="${escapeHtml(OB.name)}" />
+      <button class="ob-start" id="ob-start" ${OB.name.trim() ? "" : "disabled"}>Get started</button>
+    </div>
+    <section class="ob-suggest">
+      <div class="ob-suggest-title">Suggestions</div>
+      <div class="ob-cards">
+        <button class="ob-card" data-name="Night Shift" data-color="2" data-shape="hex">
+          <span class="ob-card-ico">${flatAvatar("hex", "#ee702f", 54)}</span>
+          <span class="ob-card-txt"><b>Night Shift</b><span>Works overnight and preps your morning digest</span></span>
+        </button>
+        <button class="ob-card" data-name="Inbox Triage" data-color="8" data-shape="cloud">
+          <span class="ob-card-ico">${flatAvatar("cloud", "#e74898", 54)}</span>
+          <span class="ob-card-txt"><b>Inbox Triage</b><span>Sorts your email and drafts replies in your voice</span></span>
+        </button>
+      </div>
+    </section>
+  </main>`;
+  root.querySelectorAll(".ob-sw").forEach((b) => (b.onclick = () => { OB.color = +b.dataset.i; renderOnboard(); }));
+  root.querySelectorAll(".ob-sh").forEach((b) => (b.onclick = () => { OB.shape = b.dataset.shape; renderOnboard(); }));
+  const input = root.querySelector("#ob-name");
+  input.oninput = () => {
+    OB.name = input.value;
+    root.querySelector("#ob-start").disabled = !OB.name.trim();
+  };
+  input.onkeydown = (e) => { if (e.key === "Enter") root.querySelector("#ob-start").click(); };
+  root.querySelector("#ob-create").onclick = () => { OB.name = ""; OB.color = 6; OB.shape = "blob"; renderOnboard(); input?.focus(); };
+  root.querySelectorAll(".ob-card").forEach((b) => (b.onclick = () => {
+    OB.name = b.dataset.name;
+    OB.color = +b.dataset.color;
+    OB.shape = b.dataset.shape;
+    renderOnboard();
+    root.querySelector("#ob-name")?.focus();
+  }));
+  root.querySelector("#ob-start").onclick = async () => {
+    const name = OB.name.trim();
+    if (!name) return;
+    const lane = "tokenrouter";
+    const model = "deepseek/deepseek-v4.1-flash-1214-free";
+    try {
+      const { bot } = await api("/api/bots", { body: {
+        name, type: "api-pi", lane, model: `${lane}/${model}`,
+        avatarShape: OB.shape, avatarColor: OB_COLORS[OB.color],
+      }});
+      closeOnboard();
+      await reloadBots();
+      await selectBot(bot.id);
+    } catch (e) {
+      toast("Could not create bot: " + (e?.message || e));
+    }
+  };
+}
 
 // ── add-bot wizard ────────────────────────────────────────────────────
 let WIZ = null;

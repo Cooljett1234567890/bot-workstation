@@ -99,6 +99,22 @@ Measured targets taken from `refs/rakazo` (gitignored, never vendored). Every ro
 cites `src:` — the file the number comes from. Per the brief, **screenshot
 measurements still win** where the two disagree; conflicts are listed below the table.
 
+## AB- create-first-bot onboarding (REF-11, round-46)
+
+Baseline before round-46: zero render of the REF-11 onboarding surface (`#btn-add-bot`
+opened the dark "Add a bot" modal instead). Deficit-first ledger:
+
+| ID | Round | Item | Reference (REF-11 @1280) | Build before | Status |
+|---|---|---|---|---|---|
+| AB-001 | r46 | Create-first-bot onboarding surface | light 2-pane window, 400 px rail + 1 px divider, first-bot card, empty-chats label, footer identity | absent — dark main view with modal wizard | fixed — round-46-onboard.png |
+| AB-002 | r46 | Light onboarding palette | bg `#fcfcfc`, rail `#f7f7f7`, selected card `#e1e1e1`, black primary text | dark tokens only | fixed — round-46-onboard.png (probed 252/247/225) |
+| AB-003 | r46 | Rail geometry | traffic dots 16 px at (33,32); card x25,y76 358×73 r14; empty label y~500; identity bottom 56 | none | fixed — round-46-onboard.png |
+| AB-004 | r46 | Avatar composer | 80+ px colour preview, 10 swatches (28 px), 8 shape choices (39 px box), selected blue ring/border | none | fixed — round-46-onboard.png (preview 82 px, 10 swatches, 8 shapes) |
+| AB-005 | r46 | Name form | label 15 px, input 422×46 r10 at y469, primary button 130×45 y548 (disabled until name) | none | fixed — round-46-onboard.png |
+| AB-006 | r46 | Suggestions | heading + 2 cards 394/344×176, 22 px gap, 23 px title / 18 px description | none | fixed — round-46-onboard.png (borders/card heights probed 176 px) |
+
+Open: 0 (baseline 6 → 0, cited `round-46-onboard.png`).
+
 ## Colour (dark theme)
 
 | Token | Value | src |

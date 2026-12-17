@@ -77,6 +77,22 @@ no measurable delta, and the report names each specific difference that cannot c
   capy 10 on `/tmp/judge-main-r45/pair-1.png|pair-2.png` → **main surface GATED**.
   Moving to AB- add-bot.
 
+
+### Round 46 — AB- add-bot surface (REF-11)
+
+- Built the REF-11 create-first-bot onboarding (`#onboard`, `openOnboard`,
+  `renderOnboard`, `window.__demoOnboard`; opens on boot when there are 0 bots).
+  Light 2-pane window: 400 px rail with traffic dots, "Create your first Bot" card,
+  "No chats yet", identity footer; main pane header + 93 px avatar preview, 10 colour
+  swatches, 8 rounded shape choices with blue selection, Name input, disabled-until-name
+  "Get started" primary, Suggestions heading + two 176 px cards (Night Shift / Inbox Triage).
+  Probes vs REF-11 (window-relative): rail divider 400 vs 400, create card 358×73 at
+  (25,76), preview 82 px at y203, swatches y307–344, shape row 362–400, input 422×46
+  at y469, button 130×45 at y548, suggestion cards y742–918 (394/344 px, 22 px gap),
+  card title ink y792, description lines y826/854. Ledger AB-001..AB-006 closed.
+  Untested: creating a bot through the onboarding form (API path shared with wizard).
+- Pending: 3 blind judges on `/tmp/judge-ab-r46/pair-*.png`.
+
 ---
 
 ## 2. App inventory — what actually exists (verified by `wc -l`)

@@ -711,3 +711,48 @@ body.browser-chrome .traffic { display: flex; }
 .foot-round svg { width: 20px; height: 20px; }
 .composer #btn-send { width: 31px; height: 31px; }
 .composer #btn-send svg { width: 27px; height: 27px; }
+
+/* round-46: AB- create-first-bot onboarding (REF-11) */
+body.onboarding { overflow: hidden; }
+.onboard { position: fixed; inset: 0; z-index: 900; display: grid; grid-template-columns: 401px 1fr; background: #fcfcfc; color: #111; overflow: auto; }
+.onboard[hidden] { display: none; }
+.onboard * { box-sizing: border-box; }
+.ob-side { position: relative; min-height: 987px; background: #f7f7f7; border-right: 1px solid #e8e8e8; }
+.ob-traffic { position: absolute; top: 32px; left: 33px; display: flex; gap: 12px; }
+.ob-traffic i { display: block; width: 16px; height: 16px; border-radius: 50%; }
+.ob-traffic i:nth-child(1) { background: #ff5f57; }
+.ob-traffic i:nth-child(2) { background: #febc2e; }
+.ob-traffic i:nth-child(3) { background: #28c840; }
+.ob-create { position: absolute; top: 76px; left: 25px; width: 358px; height: 73px; padding: 0 14px; border: 0; border-radius: 14px; background: #e1e1e1; display: flex; align-items: center; gap: 14px; font-size: 19.5px; font-weight: 600; letter-spacing: -.2px; color: #111; text-align: left; cursor: pointer; }
+.ob-create-av { display: grid; place-items: center; width: 46px; height: 46px; flex: none; }
+.ob-create-av svg { overflow: visible; position: relative; left: -3px; }
+.ob-empty { position: absolute; top: 496px; left: 0; right: 0; text-align: center; font-size: 19px; color: #666; letter-spacing: -.1px; }
+.ob-me { position: absolute; left: 39px; bottom: 56px; display: flex; align-items: center; gap: 13px; font-size: 17px; font-weight: 500; color: #111; }
+.ob-me-av { display: grid; place-items: center; width: 38px; height: 38px; }
+.ob-main { position: relative; min-height: 987px; background: #fcfcfc; }
+.ob-head { height: 70px; padding: 9px 0 0 21px; display: flex; align-items: center; gap: 11px; border-bottom: 1px solid #efefef; font-size: 17px; color: #111; }
+.ob-head-av { display: grid; place-items: center; width: 27px; height: 27px; }
+.ob-form { width: 422px; margin: 0 auto; padding-top: 129px; display: flex; flex-direction: column; align-items: center; }
+.ob-preview { width: 86px; height: 86px; display: grid; place-items: center; overflow: visible; }
+.ob-swatches { width: 422px; margin-top: 25px; height: 30px; display: flex; align-items: center; justify-content: space-between; }
+.ob-sw { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; position: relative; }
+.ob-sw.on { box-shadow: 0 0 0 2px #fcfcfc, 0 0 0 4px #3b82f4; }
+.ob-shapes { width: 422px; margin-top: 22px; display: flex; align-items: center; justify-content: space-between; }
+.ob-sh { width: 39px; height: 39px; padding: 0; border: 1.5px solid transparent; border-radius: 8px; background: transparent; display: grid; place-items: center; cursor: pointer; }
+.ob-sh.on { border-color: #3b82f4; }
+.ob-sh svg { display: block; }
+.ob-name-label { align-self: flex-start; margin-top: 32px; margin-bottom: 15px; padding-left: 12px; font-size: 15px; color: #8a8a8a; }
+.ob-name { width: 422px; height: 46px; padding: 0 15px; border: 1px solid #dcdcdc; border-radius: 10px; background: #fff; color: #111; font: inherit; font-size: 16px; outline: none; }
+.ob-name::placeholder { color: #646464; opacity: 1; }
+.ob-name:focus { border-color: #b8b8b8; }
+.ob-start { margin-top: 33px; width: 130px; height: 45px; border: 0; border-radius: 12px; background: #dbdbdb; color: #999; font: inherit; font-size: 15px; font-weight: 600; cursor: not-allowed; }
+.ob-start:not(:disabled) { background: #111; color: #fff; cursor: pointer; }
+.ob-suggest { position: absolute; left: 0; right: 0; bottom: 69px; width: 760px; margin: 0 auto; }
+.ob-suggest-title { position: relative; top: 2px; margin: 0 0 11px 2px; font-size: 16px; line-height: 20px; color: #8a8a8a; }
+.ob-cards { display: grid; grid-template-columns: 394px 344px; gap: 22px; }
+.ob-card { height: 176px; padding: 0 22px 0 31px; border: 1px solid #efefef; border-radius: 16px; background: #fcfcfc; display: flex; align-items: center; gap: 26px; text-align: left; cursor: pointer; color: #111; font: inherit; }
+.ob-card:hover { background: #f8f8f8; }
+.ob-card-ico { width: 50px; height: 50px; flex: none; display: grid; place-items: center; }
+.ob-card-txt { display: flex; flex-direction: column; gap: 3px; padding-top: 3px; }
+.ob-card-txt b { font-size: 23px; line-height: 27px; font-weight: 600; letter-spacing: -.3px; color: #111; }
+.ob-card-txt span { font-size: 18px; line-height: 29px; color: #666; }

@@ -174,6 +174,13 @@ await ev(`[...document.querySelectorAll('.side-link')].find(b=>b.dataset.open===
 await sleep(1200);
 await shot("groups");
 
+// 9. create-first-bot onboarding (AB- surface) at REF-11 logical 1280x987
+await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+await ev(`window.__demoOnboard && window.__demoOnboard()`);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 987, deviceScaleFactor: 1, mobile: false });
+await sleep(1200);
+await shot("onboard");
+
 console.log("done");
 try { chrome.kill("SIGKILL"); } catch {}
 process.exit(0);
