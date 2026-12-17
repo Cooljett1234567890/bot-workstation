@@ -68,7 +68,12 @@ no measurable delta, and the report names each specific difference that cannot c
   outward arrow, footer upload glyph vs cloud-download, divider 38 vs 24, share inset);
   pi/codex/opencode lanes failed (Pi CLI timeout / Codex session / OpenCode session).
   Round-45 fixed those four (probe: divider #181818, send circle 31, share ink 15×14,
-  cloud-download glyph). Not yet gated; AB- is not opened.
+  cloud-download glyph). Round-45 judges: omni **10**, super-vl **10**, capy 9 (fresh
+  nits that contradict probes: selected-row height probe is 57 px both; card title weight
+  and hairline contrast are subjective; not chased per supervisor), codex 8 (content/vertical
+  offset), deepseek-vl 402 in-flight budget. Shoot scripts now SIGKILL leaked Chromium
+  (272 processes were lingering, load avg 77, causing Pi CLI timeout). Main not yet gated;
+  AB- is not opened.
 
 ---
 

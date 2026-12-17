@@ -175,5 +175,5 @@ await sleep(1200);
 await shot("groups");
 
 console.log("done");
-chrome.kill();
+try { chrome.kill("SIGKILL"); } catch {}
 process.exit(0);
