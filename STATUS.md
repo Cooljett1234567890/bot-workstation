@@ -61,8 +61,14 @@ no measurable delta, and the report names each specific difference that cannot c
   sidebar selected row 57 px vs 64, row list top 202 vs 194). Round-41/42 fixed exactly:
   selected row box 57 px with 7 px gap (pitch 64) and list top 202 px (now measured 202–258
   both), card side padding 13 px, option row inset 9 px (badge 24 px from card edge).
-  Round-42 judges: omni **10**, super-vl **10**, capy pending. Main is **not yet gated**
-  until the third distinct judge returns 10; AB- is not opened.
+  Round-42 judges: omni **10**, super-vl **10**, capy **9** (composer icon scale,
+  option border contrast, badge size). Round-43/44 fixed card to full 66.2% column
+  (probe: card 620 px both, ref x329–948 ours x327–946), header/composer icon scale,
+  option hairlines #2e2e2e, 22px badges. Round-44 judges: capy **9** (footer pencil vs
+  outward arrow, footer upload glyph vs cloud-download, divider 38 vs 24, share inset);
+  pi/codex/opencode lanes failed (Pi CLI timeout / Codex session / OpenCode session).
+  Round-45 fixed those four (probe: divider #181818, send circle 31, share ink 15×14,
+  cloud-download glyph). Not yet gated; AB- is not opened.
 
 ---
 
