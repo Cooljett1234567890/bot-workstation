@@ -39,7 +39,7 @@ no measurable delta, and the report names each specific difference that cannot c
 * Judges: `codex`/gpt-6-luna (pinned), plus two more vision-capable lanes per round
   (DeepAI Astra, Antigravity Gemini). All three must say 10.
 
-### Round log (main surface — in progress, not yet gated)
+### Round log (main surface — **GATED at round 45**: omni 10, super-vl 10, capy 10 on same pair)
 
 * **Rounds 33–34:** REF-08 structure pass — sidebar 311 px, header pill 131×44 `#171717`,
   centered thread date, footer pill + round button, composer `#292929`.
@@ -72,8 +72,10 @@ no measurable delta, and the report names each specific difference that cannot c
   nits that contradict probes: selected-row height probe is 57 px both; card title weight
   and hairline contrast are subjective; not chased per supervisor), codex 8 (content/vertical
   offset), deepseek-vl 402 in-flight budget. Shoot scripts now SIGKILL leaked Chromium
-  (272 processes were lingering, load avg 77, causing Pi CLI timeout). Main not yet gated;
-  AB- is not opened.
+  (272 processes were lingering, load avg 77, causing Pi CLI timeout). **Round-45 capy
+  confirm scored 10/10** after kill of leaked Chromium; omni retry 10, super-vl 10,
+  capy 10 on `/tmp/judge-main-r45/pair-1.png|pair-2.png` → **main surface GATED**.
+  Moving to AB- add-bot.
 
 ---
 
