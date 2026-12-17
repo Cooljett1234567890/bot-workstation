@@ -694,3 +694,13 @@ body.browser-chrome .traffic { display: flex; }
 .bot-row + .bot-row { margin-top: 7px; }
 /* round-42: option row inset 9px matches ref badge at 24px from card edge */
 .ask-opt { padding-left: 9px; padding-right: 9px; }
+/* round-43: ask card fills 66.2% column (ref card 621px vs old 529px shrink) */
+.ask-block .ask-card { flex: 1 1 auto; width: 100%; }
+/* round-44: capy r42 — icon scales, subtler option hairline, 22px badge, larger plus glyph */
+.side-head { padding-top: 15px; }
+.side-head .icon-btn svg { width: 20px; height: 20px; }
+.head-actions #btn-panel svg { width: 18px; height: 18px; }
+.composer #btn-attach { display: grid; place-items: center; padding: 0; font-size: 26px; line-height: 1; font-weight: 300; }
+.ask-opts { border-color: #2e2e2e; }
+.ask-opt + .ask-opt { border-top-color: #303030; }
+.ask-key { width: 22px; height: 22px; font-size: 12px; color: #a8a8a8; }
