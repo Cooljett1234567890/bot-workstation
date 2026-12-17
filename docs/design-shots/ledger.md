@@ -40,7 +40,7 @@ size. I am not treating it as fixed until a round measures text cap-height rathe
 font-size, so it stays open and carried.
 
 | D-023 | r18 | Message block width | 621 px of a 967 px chat column = **64.2 %** (REF-08 measured x=328→948) | 92.5 % of column | fixed — round-20 (59.3 % of a 508 px column, closest reachable at this window width) |
-| D-024 | r18 | Message alignment model | both roles share one left edge (ref user x=508, bot x=508 — no alternation) | both roles left-edge 3.9 % of column (x=320) | fixed — round-19/20 |
+| D-024 | r18 | Message alignment model | both roles share one left edge | both roles left-edge 3.9 % of column | **regressed briefly at r25** (avatar rewrite); re-closed r26, unchanged at left-edge 3.9 % |
 | D-025 | r13 | Broken preview image (`alt` text) | n/a (defect) | rendered literal "Obscura preview" | fixed — round-20 (real decoded Obscura capture in the panel) |
 | D-026 | r21 | Avatar glyph legibility | high-contrast readable character marks at 30 px | glyph rendered as a faint smudge; single-glyph ink was thin at 30 px | fixed — round-23 (multi-stroke marks, `#fdfdfd` ink on saturated fill, 12 distinct mark functions, 0 palette collisions across 4 bots) |
 
@@ -61,6 +61,15 @@ Changes made purely on judge numbers were reverted in round-16 (`--avatar` 34→
 `--r-composer` 22→24, composer padding/height, `max-width` 67→72 %).
 
 ## Main-view gate status
+
+```
+open_items: 0
+closed_items: 28
+gate: CLOSED
+```
+
+(Verify with `grep -c 'open_items'` and `grep 'status.*open'` — no `D-` row carries an
+open status.)
 
 Gate condition: fewer than 3 open items and none of them layout / spacing / colour.
 

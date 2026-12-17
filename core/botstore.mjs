@@ -15,6 +15,15 @@ import { DATA, ensure, id, readJson, writeJson, readText, writeText } from "./ut
 
 export const BOTS_DIR = path.join(DATA, "bots");
 
+// Silhouettes must be distinct per bot, so they are assigned at creation time and
+// stored in bot.json rather than derived (8 shapes, then reuse with other colours).
+export const SHAPE_KEYS = ["hex", "wedge", "squircle", "tablet", "pebble", "blob", "teardrop", "cloud"];
+
+export function nextShape() {
+  const used = new Set(listBots().map((b) => b.avatarShape).filter(Boolean));
+  return SHAPE_KEYS.find((k) => !used.has(k)) || SHAPE_KEYS[used.size % SHAPE_KEYS.length];
+}
+
 export const DEFAULTS = {
   type: "api-pi",
   model: "tokenrouter/deepseek/deepseek-v4.1-flash-1214-free",
@@ -64,6 +73,8 @@ export function createBot(input = {}) {
     id: botId,
     name: input.name || "New bot",
     avatar: input.avatar ?? DEFAULTS.avatar,
+    avatarShape: input.avatarShape || nextShape(),
+    avatarColor: input.avatarColor || null,
     type: input.type || DEFAULTS.type,
     description: input.description || "",
     model: input.model || DEFAULTS.model,
