@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bot Workstation</title>
+<link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/vendor/xterm.css" />
+<script src="/vendor/xterm.js"></script>
+</head>
+<body>
+<div id="app">
+  <!-- ── bot rail ───────────────────────────────────────────── -->
+  <aside id="sidebar">
+    <div class="side-head">
+      <div class="brand">
+        <span class="brand-mark"></span>
+        <span class="brand-name">Bots</span>
+      </div>
+      <button id="btn-add-bot" class="icon-btn" title="Add bot">+</button>
+    </div>
+    <div id="bot-list" class="bot-list"></div>
+    <div class="side-foot">
+      <button class="side-link" data-open="plugins">Plugins</button>
+      <button class="side-link" data-open="settings">Settings</button>
+      <button class="side-link" data-open="groups">Groups</button>
+      <div class="ram" id="ram">—</div>
+    </div>
+  </aside>
+
+  <!-- ── chat ───────────────────────────────────────────────── -->
+  <main id="chat-pane">
+    <header id="chat-head">
+      <div class="who">
+        <img id="head-avatar" class="avatar sm" alt="" />
+        <div>
+          <div id="head-name">No bot</div>
+          <div id="head-sub" class="muted"></div>
+        </div>
+      </div>
+      <div class="head-actions">
+        <span id="status-pill" class="pill">idle</span>
+        <button class="icon-btn" id="btn-stop" title="Stop">■</button>
+        <button class="icon-btn" id="btn-edit" title="Edit bot">⋯</button>
+        <button class="icon-btn" id="btn-panel" title="Toggle panel">▤</button>
+      </div>
+    </header>
+
+    <div id="thread" class="thread">
+      <div class="empty" id="thread-empty">
+        <h1>Pick a bot, or make one.</h1>
+        <p class="muted">Every bot is its own folder: soul, memory, workspace, model, MCPs, sessions.
+          Bots use <em>this</em> laptop, not a cloud computer.</p>
+        <button class="btn primary" id="btn-first-bot">Create your first bot</button>
+      </div>
+    </div>
+
+    <div id="composer-wrap">
+      <div id="queue" class="queue"></div>
+      <div id="composer" class="composer">
+        <textarea id="input" rows="1" placeholder="Message the bot…  (Enter to send, Shift+Enter for newline)"></textarea>
+        <button id="btn-send" class="btn primary">Send</button>
+      </div>
+      <div class="composer-foot muted">
+        <span id="model-line">—</span>
+        <span id="conv-line"></span>
+      </div>
+    </div>
+  </main>
+
+  <!-- ── right panel ────────────────────────────────────────── -->
+  <section id="right-panel">
+    <div class="tabs" id="panel-tabs">
+      <button class="tab active" data-tab="computer">Computer</button>
+      <button class="tab" data-tab="files">Files</button>
+      <button class="tab" data-tab="terminal">Terminal</button>
+      <button class="tab" data-tab="browser">Browser</button>
+    </div>
+    <div class="panel-body">
+      <div class="panel-pane active" id="pane-computer">
+        <div class="lane-badge" id="lane-badge">Computer</div>
+        <div class="screen-preview" id="screen-preview">
+          <div class="screen-empty">
+            <span>No activity yet</span>
+            <small class="muted">Screenshots, browser frames and computer cards appear here.</small>
+          </div>
+        </div>
+        <div class="routines">
+          <div class="routines-head"><span>Routines</span><span class="muted" id="routine-count">0</span></div>
+          <ul id="routine-list"></ul>
+        </div>
+      </div>
+      <div class="panel-pane" id="pane-files">
+        <div class="files-head"><span id="files-path">workspace</span></div>
+        <ul id="files-list" class="files-list"></ul>
+      </div>
+      <div class="panel-pane" id="pane-terminal">
+        <div id="term" class="term"></div>
+      </div>
+      <div class="panel-pane" id="pane-browser">
+        <div class="web-note muted" id="web-note">Web bot pane. For Muse, log in here once — the session is kept.</div>
+        <div class="web-frame-wrap"><iframe id="web-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ── modals ─────────────────────────────────────────────────── -->
+<div id="modal-root"></div>
+
+<template id="tpl-bot-row">
+  <div class="bot-row">
+    <img class="avatar" alt="" />
+    <div class="bot-meta">
+      <div class="bot-name-row"><span class="bot-name"></span><span class="bot-time muted"></span></div>
+      <div class="bot-last muted"></div>
+    </div>
+    <span class="dot"></span>
+  </div>
+</template>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

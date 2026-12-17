@@ -1,0 +1,1458 @@
+// UI controller. Plain ES module, no framework — the shell stays light on 8 GB.
+// Everything here is presentation; all bot truth lives in the core over HTTP/WS.
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+};
+
+// ── state ─────────────────────────────────────────────────────────────
+const S = {
+  bots: [],
+  drivers: [],
+  lanes: [],
+  active: null, // bot id
+  conversation: null,
+  messages: [],
+  socket: null,
+  panels: { open: true, tab: "computer" },
+  routines: [],
+  web: null,
+  settings: JSON.parse(localStorage.getItem("botws.settings") || "{}"),
+  groups: [],
+  activeGroup: null,
+};
+
+const DEFAULT_AVATARS = {
+  // Real provider/bot marks, drawn as inline SVG data URIs (no letter avatars).
+  "api-pi": avatar("#7aa2f7", "π"),
+  hermes: avatar("#bb9af7", "✳"),
+  "cli-acp": avatar("#9ece6a", "▮"),
+  codex: avatar("#e0af68", "◍"),
+  "t3-adapter": avatar("#ff9e64", "◈"),
+  web: avatar("#7dcfff", "◉"),
+};
+
+function avatar(color, glyph) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${color}" stop-opacity=".95"/>
+      <stop offset="1" stop-color="${color}" stop-opacity=".45"/>
+    </linearGradient></defs>
+    <rect width="64" height="64" rx="18" fill="url(#g)"/>
+    <text x="32" y="42" font-size="30" text-anchor="middle" fill="#0d1016"
+      font-family="ui-sans-serif,system-ui" font-weight="700">${glyph}</text>
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// ── api ───────────────────────────────────────────────────────────────
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.body ? "POST" : opts.method || "GET",
+    headers: { "content-type": "application/json" },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || `${res.status}`);
+  return j;
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  S.socket = ws;
+  ws.onmessage = (e) => onEvent(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connect, 1200);
+  ws.onopen = () => ws.send(JSON.stringify({ kind: "ping" }));
+}
+
+function send(obj) {
+  if (S.socket?.readyState === 1) S.socket.send(JSON.stringify(obj));
+}
+
+// ── events from the core ──────────────────────────────────────────────
+function onEvent(ev) {
+  switch (ev.kind) {
+    case "hello":
+      S.drivers = ev.drivers;
+      S.bots = ev.bots;
+      renderBots();
+      break;
+    case "bots-changed":
+      reloadBots();
+      break;
+    case "bot-event":
+      onBotEvent(ev);
+      break;
+    case "bot-dm":
+      pushDm(ev);
+      break;
+    case "group-system":
+      pushGroupSystem(ev);
+      break;
+    case "council":
+      pushCouncil(ev);
+      break;
+    case "error":
+      if (ev.botId === S.active) toast(ev.error || "error", "err");
+      break;
+    case "terminal-data":
+      termWrite(ev.data);
+      break;
+    case "terminal-open":
+      termReady(ev);
+      break;
+    case "pong":
+      break;
+  }
+}
+
+function onBotEvent(ev) {
+  // Always reflect status in the sidebar, even for background bots.
+  const bot = S.bots.find((b) => b.id === ev.botId);
+  if (bot && ev.type === "status") {
+    bot.status = ev.status;
+    renderBots();
+    if (ev.botId === S.active) renderHead();
+  }
+  if (ev.type === "notice") {
+    if (ev.botId === S.active) pushNotice(ev.text, ev.level);
+    return;
+  }
+  if (ev.type === "tool") {
+    if (ev.botId === S.active) addToolCard(ev);
+    return;
+  }
+  if (ev.type === "computer") {
+    if (ev.botId === S.active) setLanePreview(ev);
+    return;
+  }
+  // Only the active bot's live stream goes into the open thread.
+  if (ev.botId !== S.active) {
+    if (bot && ev.type === "message") {
+      bot.lastMessage = ev.message?.text?.slice(0, 90) || bot.lastMessage;
+      renderBots();
+    }
+    return;
+  }
+  if (ev.conversationId && S.conversation && ev.conversationId !== S.conversation) return;
+
+  switch (ev.type) {
+    case "delta_start":
+      startStream(ev.messageId);
+      break;
+    case "delta":
+      streamDelta(ev.messageId, ev.text);
+      break;
+    case "assistant_done":
+      finishStream(ev.messageId);
+      break;
+    case "message":
+      addMessage(ev.message);
+      if (ev.message.role === "assistant") {
+        S.routines = [{ label: ev.message.text.slice(0, 46) || "reply", at: Date.now() }, ...S.routines].slice(0, 12);
+        renderRoutines();
+      }
+      break;
+  }
+  renderHead();
+}
+
+// ── sidebar ───────────────────────────────────────────────────────────
+async function reloadBots() {
+  const { bots } = await api("/api/bots");
+  S.bots = bots;
+  renderBots();
+}
+
+function botAvatar(b) {
+  return b.avatar || DEFAULT_AVATARS[b.type] || DEFAULT_AVATARS["api-pi"];
+}
+
+function renderBots() {
+  const list = $("#bot-list");
+  list.innerHTML = "";
+  if (!S.bots.length) {
+    const e = el("div", "bot-row");
+    e.innerHTML = `<div class="bot-meta"><div class="bot-name muted">No bots yet</div>
+      <div class="bot-last">Use + to add one</div></div>`;
+    list.appendChild(e);
+    return;
+  }
+  for (const b of S.bots) {
+    const row = el("div", "bot-row" + (b.id === S.active ? " active" : ""));
+    row.dataset.bot = b.id;
+    const img = el("img", "avatar");
+    img.src = botAvatar(b);
+    img.alt = b.name;
+    const meta = el("div", "bot-meta");
+    const nameRow = el("div", "bot-name-row");
+    nameRow.appendChild(el("span", "bot-name", b.name));
+    nameRow.appendChild(el("span", "bot-time", relTime(b.lastMessageAt)));
+    meta.appendChild(nameRow);
+    meta.appendChild(el("div", "bot-last", b.lastMessage || b.description || b.type));
+    const dot = el("span", `dot ${b.status || "idle"}`);
+    row.append(img, meta, dot);
+    row.onclick = () => selectBot(b.id);
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      botContextMenu(e, b);
+    };
+    list.appendChild(row);
+  }
+}
+
+function relTime(iso) {
+  if (!iso) return "";
+  const d = Date.now() - new Date(iso).getTime();
+  if (d < 60e3) return "now";
+  if (d < 3600e3) return `${Math.floor(d / 60e3)}m`;
+  if (d < 86400e3) return `${Math.floor(d / 3600e3)}h`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function botContextMenu(e, b) {
+  closeCtx();
+  const menu = el("div", "ctx-menu");
+  menu.style.left = `${Math.min(e.clientX, innerWidth - 200)}px`;
+  menu.style.top = `${Math.min(e.clientY, innerHeight - 220)}px`;
+  const mk = (label, fn, cls) => {
+    const btn = el("button", cls, label);
+    btn.onclick = () => {
+      closeCtx();
+      fn();
+    };
+    return btn;
+  };
+  menu.append(
+    mk("Edit bot…", () => openBotEditor(b.id)),
+    mk("Open chat", () => selectBot(b.id)),
+    mk(b.orchestrator ? "Unset orchestrator" : "Make orchestrator", async () => {
+      await api(`/api/bots/${b.id}`, { method: "PATCH", body: { orchestrator: !b.orchestrator } });
+      reloadBots();
+    }),
+    mk("Add to group…", () => openGroups({ addBot: b.id })),
+    document.createElement("hr"),
+    mk("Delete bot…", () => confirmDelete(b), "danger")
+  );
+  document.body.appendChild(menu);
+  setTimeout(() => document.addEventListener("click", closeCtx, { once: true }), 0);
+}
+function closeCtx() {
+  $$(".ctx-menu").forEach((n) => n.remove());
+}
+
+function confirmDelete(b) {
+  openModal({
+    title: `Delete ${b.name}?`,
+    body: (root) => {
+      root.innerHTML = `<p class="muted">The tile disappears. Its soul, memory and workspace files can be kept.</p>
+        <label class="field" style="flex-direction:row;align-items:center;gap:8px">
+          <input type="checkbox" id="keep" checked /> <span>Keep files (move to data/deleted/)</span>
+        </label>`;
+    },
+    actions: [
+      { label: "Cancel", ghost: true },
+      {
+        label: "Delete",
+        danger: true,
+        onClick: async () => {
+          const keep = $("#keep").checked;
+          await api(`/api/bots/${b.id}`, { method: "DELETE", body: { keepFiles: keep } });
+          if (S.active === b.id) {
+            S.active = null;
+            S.messages = [];
+            renderThread();
+            renderHead();
+          }
+          reloadBots();
+          return true;
+        },
+      },
+    ],
+  });
+}
+
+// ── chat head ─────────────────────────────────────────────────────────
+function currentBot() {
+  return S.bots.find((b) => b.id === S.active) || null;
+}
+
+function renderHead() {
+  const b = currentBot();
+  const img = $("#head-avatar");
+  if (!b) {
+    $("#head-name").textContent = "No bot";
+    $("#head-sub").textContent = "";
+    img.removeAttribute("src");
+    $("#status-pill").textContent = "idle";
+    $("#status-pill").className = "pill";
+    $("#model-line").textContent = "—";
+    return;
+  }
+  img.src = botAvatar(b);
+  $("#head-name").textContent = b.name;
+  $("#head-sub").textContent = [b.type, b.model].filter(Boolean).join(" · ");
+  const pill = $("#status-pill");
+  pill.textContent = b.status || "idle";
+  pill.className = `pill ${b.status || ""}`;
+  $("#model-line").textContent = b.model || "—";
+  $("#conv-line").textContent = S.conversation ? S.conversation.replace(/^c_/, "") : "";
+}
+
+async function selectBot(botId) {
+  S.active = botId;
+  S.messages = [];
+  S.routines = [];
+  renderBots();
+  renderHead();
+  const { conversations } = await api(`/api/bots/${botId}/conversations`);
+  S.conversation = conversations[0]?.id || `c_${new Date().toISOString().slice(0, 10)}`;
+  if (conversations[0]) {
+    const { messages } = await api(`/api/bots/${botId}/conversation/${conversations[0].id}`);
+    S.messages = messages.map((m) => (m.kind === "message" ? m : m));
+  }
+  renderThread();
+  loadFiles();
+  loadWebPane();
+  renderHead();
+  $("#input").focus();
+}
+
+// ── thread ────────────────────────────────────────────────────────────
+function renderThread() {
+  const t = $("#thread");
+  t.innerHTML = "";
+  if (!S.active) {
+    t.appendChild($("#thread-empty") || el("div"));
+    if (!$("#thread-empty")) t.innerHTML = emptyHtml();
+    bindEmpty();
+    return;
+  }
+  if (!S.messages.length) {
+    const b = currentBot();
+    const e = el("div", "empty");
+    e.innerHTML = `<h1>${escapeHtml(b?.name || "Bot")}</h1>
+      <p class="muted">${escapeHtml(b?.description || "Say something to start. Tools, computer use and browser activity will show up here as cards.")}</p>`;
+    t.appendChild(e);
+    return;
+  }
+  for (const m of S.messages) addMessage(m, false);
+  scrollBottom();
+}
+
+function emptyHtml() {
+  return `<div class="empty" id="thread-empty">
+    <h1>Pick a bot, or make one.</h1>
+    <p class="muted">Every bot is its own folder: soul, memory, workspace, model, MCPs, sessions.
+      Bots use <em>this</em> laptop, not a cloud computer.</p>
+    <button class="btn primary" id="btn-first-bot">Create your first bot</button></div>`;
+}
+function bindEmpty() {
+  const b = $("#btn-first-bot");
+  if (b) b.onclick = () => openAddBot();
+}
+
+function addMessage(m, live = true) {
+  const t = $("#thread");
+  const b = currentBot();
+  const wrap = el("div", "msg" + (m.role === "user" ? " me" : ""));
+  const img = el("img", "avatar sm");
+  img.src = m.role === "user" ? userAvatar() : botAvatar(b || {});
+  img.alt = "";
+  const content = el("div");
+  const bubble = el("div", "bubble");
+  bubble.innerHTML = renderMarkdown(m.text || "");
+  if (m.from) {
+    const note = el("div", "meta", `from ${m.from}`);
+    bubble.prepend(note);
+  }
+  content.appendChild(bubble);
+  const meta = el("div", "meta", `${m.role === "user" ? "you" : b?.name || "bot"} · ${new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.model ? " · " + m.model : ""}`);
+  content.appendChild(meta);
+  wrap.append(img, content);
+  wrap.dataset.mid = m.id;
+  t.appendChild(wrap);
+  if (live) {
+    S.messages.push(m);
+    scrollBottom();
+  }
+  return wrap;
+}
+
+function userAvatar() {
+  return avatar("#3b4261", "◐");
+}
+
+let streamNode = null;
+function startStream(messageId) {
+  if (streamNode) return;
+  const t = $("#thread");
+  const wrap = el("div", "msg");
+  const img = el("img", "avatar sm");
+  img.src = botAvatar(currentBot() || {});
+  const content = el("div");
+  const bubble = el("div", "bubble");
+  bubble.textContent = "…";
+  content.appendChild(bubble);
+  wrap.append(img, content);
+  wrap.dataset.stream = messageId;
+  t.appendChild(wrap);
+  streamNode = { wrap, bubble, text: "", id: messageId };
+  scrollBottom();
+}
+function streamDelta(_id, text) {
+  if (!streamNode) startStream(_id);
+  streamNode.text += text;
+  streamNode.bubble.innerHTML = renderMarkdown(streamNode.text);
+  scrollBottom();
+}
+function finishStream(id) {
+  if (!streamNode) return;
+  const txt = streamNode.text;
+  const wrap = streamNode.wrap;
+  streamNode = null;
+  if (!txt) return wrap.remove();
+  // The authoritative message event follows; drop the temp node to avoid a dupe.
+  wrap.remove();
+}
+
+function pushNotice(text, level) {
+  const t = $("#thread");
+  const n = el("div", `status-line ${level === "error" ? "err" : level === "warn" ? "" : "ok"}`, text);
+  n.style.margin = "0 0 12px";
+  t.appendChild(n);
+  scrollBottom();
+}
+
+function addToolCard(ev) {
+  const t = $("#thread");
+  if (ev.state === "start") {
+    const d = el("details", "tool-card");
+    d.open = false;
+    d.dataset.tool = ev.id || ev.name;
+    d.innerHTML = `<summary><span class="cc-badge">tool</span><b>${escapeHtml(ev.name || "tool")}</b></summary>
+      <div class="tool-body">${escapeHtml(pretty(ev.input))}</div>`;
+    t.appendChild(d);
+    scrollBottom();
+    return;
+  }
+  const d = t.querySelector(`details[data-tool="${CSS.escape(ev.id || ev.name)}"]`);
+  if (d) {
+    d.querySelector(".tool-body").textContent = `${pretty(ev.input)}\n\n── result ──\n${ev.output || ""}`;
+    d.querySelector("summary b").textContent = `${ev.name} ${ev.state === "error" ? "· failed" : "· done"}`;
+    if (ev.state === "error") d.querySelector(".cc-badge").style.color = "var(--err)";
+  } else {
+    const d2 = el("details", "tool-card");
+    d2.innerHTML = `<summary><span class="cc-badge">tool</span><b>${escapeHtml(ev.name || "tool")} · done</b></summary>
+      <div class="tool-body">${escapeHtml(ev.output || "")}</div>`;
+    t.appendChild(d2);
+    scrollBottom();
+  }
+}
+
+// A screenshot / browser frame shows up as an in-thread computer card, exactly like
+// the reference images: badge + preview + Open / Take control.
+function setLanePreview(ev) {
+  const lane = ev.lane || "Computer";
+  const badge = $("#lane-badge");
+  badge.textContent = lane;
+  badge.className = "lane-badge" + (lane === "Obscura" ? " browser" : lane === "Chrome" ? " chrome" : "");
+  const prev = $("#screen-preview");
+  if (ev.path) {
+    prev.innerHTML = `<img src="/media/${ev.path.replace(/^.*?data\//, "")}" alt="${lane} preview" />`;
+    addComputerCard(ev, lane);
+  }
+  S.routines = [{ label: `${lane}: ${ev.action || "activity"}`, at: Date.now() }, ...S.routines].slice(0, 12);
+  renderRoutines();
+}
+
+function addComputerCard(ev, lane) {
+  const t = $("#thread");
+  const card = el("div", "comp-card");
+  const cls = lane === "Obscura" ? "browser" : lane === "Chrome" ? "chrome" : "";
+  card.innerHTML = `
+    <div class="cc-head"><span class="cc-badge ${cls}">${escapeHtml(lane)}</span>
+      <b>${escapeHtml(ev.action || "Computer use")}</b>
+      <span class="muted" style="margin-left:auto">${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
+    ${ev.path ? `<img class="cc-shot" src="/media/${ev.path.replace(/^.*?data\//, "")}" alt="${escapeHtml(lane)} screenshot" />` : ""}
+    <div class="cc-actions">
+      ${ev.path ? `<button class="btn ghost" data-open-shot="/media/${ev.path.replace(/^.*?data\//, "")}">Open</button>` : ""}
+      <button class="btn ghost" data-take-control>Take control</button>
+    </div>`;
+  t.appendChild(card);
+  card.querySelector("[data-open-shot]")?.addEventListener("click", (e) => window.open(e.target.dataset.openShot, "_blank"));
+  card.querySelector("[data-take-control]").onclick = () => takeControl(lane);
+  scrollBottom();
+}
+
+function takeControl(lane) {
+  if (lane === "Computer") {
+    toast("Computer use is serialized — ask the bot to pause, then drive it yourself in the Terminal tab.");
+  } else {
+    switchPanel("browser");
+  }
+}
+
+function renderRoutines() {
+  const ul = $("#routine-list");
+  ul.innerHTML = "";
+  $("#routine-count").textContent = String(S.routines.length);
+  for (const r of S.routines) {
+    const li = el("li");
+    li.append(el("span", "", r.label));
+    li.append(el("span", "muted", new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+    ul.appendChild(li);
+  }
+}
+
+function scrollBottom() {
+  const t = $("#thread");
+  t.scrollTop = t.scrollHeight;
+}
+
+// ── composer ──────────────────────────────────────────────────────────
+async function submit() {
+  const ta = $("#input");
+  const text = ta.value.trim();
+  if (!text || !S.active) return;
+  ta.value = "";
+  autosize(ta);
+  if (S.activeGroup) {
+    await api(`/api/groups/${S.activeGroup}/send`, { body: { text } });
+  } else {
+    send({ kind: "send", botId: S.active, text, conversationId: S.conversation });
+  }
+}
+
+function autosize(ta) {
+  ta.style.height = "auto";
+  ta.style.height = `${Math.min(ta.scrollHeight, 180)}px`;
+}
+
+// ── right panel ───────────────────────────────────────────────────────
+function switchPanel(tab) {
+  S.panels.tab = tab;
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
+  $$(".panel-pane").forEach((p) => p.classList.toggle("active", p.id === `pane-${tab}`));
+  if (tab === "terminal") ensureTerminal();
+  if (tab === "browser") loadWebPane();
+}
+
+async function loadFiles() {
+  if (!S.active) return;
+  try {
+    const { path: p, entries } = await api(`/api/bots/${S.active}/workspace`);
+    $("#files-path").textContent = `workspace/${p === "." ? "" : p}`;
+    const ul = $("#files-list");
+    ul.innerHTML = "";
+    for (const e of entries) {
+      const li = el("li");
+      li.append(el("span", "", e.dir ? `${e.name}/` : e.name));
+      if (e.size != null) li.append(el("span", "sz", fmtSize(e.size)));
+      ul.appendChild(li);
+    }
+    if (!entries.length) ul.appendChild(el("li", "muted", "(empty workspace)"));
+  } catch {}
+}
+
+function fmtSize(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} K`;
+  return `${(n / 1024 / 1024).toFixed(1)} M`;
+}
+
+let term = null;
+let termSid = null;
+async function ensureTerminal() {
+  if (term || !S.active) return;
+  const host = $("#term");
+  const Xterm = globalThis.Terminal;
+  if (!Xterm) {
+    host.innerHTML = `<div class="status-line">xterm failed to load (ui/vendor/xterm.js)</div>`;
+    return;
+  }
+  term = new Xterm.Terminal({ fontSize: 12.5, fontFamily: "ui-monospace, monospace", theme: termTheme(), cursorBlink: true, convertEol: true });
+  term.open(host);
+  term.onData((d) => send({ kind: "terminal-input", sessionId: termSid, data: d }));
+  send({ kind: "terminal-open", cwd: workspacePath(S.active), botId: S.active });
+}
+function termTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  return {
+    background: cs.getPropertyValue("--bg-2").trim() || "#14151a",
+    foreground: cs.getPropertyValue("--fg").trim() || "#e7e8ec",
+    cursor: cs.getPropertyValue("--accent").trim() || "#7aa2f7",
+  };
+}
+function termReady(ev) {
+  termSid = ev.sessionId;
+  term?.writeln(`\x1b[2m${ev.shell} · ${ev.cwd} · tty=${ev.tty}\x1b[0m`);
+}
+function termWrite(data) {
+  term?.write(data);
+}
+function workspacePath(botId) {
+  // served for convenience only; the core clamps to the bot's own workspace
+  return null;
+}
+
+async function loadWebPane() {
+  const b = currentBot();
+  const note = $("#web-note");
+  const frame = $("#web-frame");
+  if (b?.web?.url) {
+    note.textContent = `${b.name}: embedded page (persistent profile, stays signed in). The app does not read or inject into this page — a council run may message Haley here, visibly.`;
+    if (frame.dataset.url !== b.web.url) {
+      frame.dataset.url = b.web.url;
+      frame.src = b.web.url;
+    }
+  } else {
+    note.textContent = "Web bot pane. Pick a web bot to load its page.";
+    frame.removeAttribute("src");
+  }
+}
+
+// ── boot ──────────────────────────────────────────────────────────────
+async function boot() {
+  connect();
+  bindChrome();
+  const [{ bots }, { drivers }, { lanes }] = await Promise.all([api("/api/bots"), api("/api/drivers"), api("/api/lanes")]);
+  S.drivers = drivers;
+  S.lanes = lanes;
+  S.bots = bots;
+  renderBots();
+  renderHead();
+  renderRoutines();
+  if (bots.length) await selectBot(bots[0].id);
+  else renderThread();
+  pollHealth();
+}
+
+function bindChrome() {
+  $("#btn-add-bot").onclick = () => openAddBot();
+  $("#btn-first-bot")?.addEventListener("click", () => openAddBot());
+  $("#btn-send").onclick = submit;
+  $("#input").addEventListener("input", (e) => autosize(e.target));
+  $("#input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submit();
+    }
+  });
+  $("#btn-stop").onclick = () => {
+    if (S.active) send({ kind: "stop", botId: S.active });
+  };
+  $("#btn-edit").onclick = () => S.active && openBotEditor(S.active);
+  $("#btn-panel").onclick = () => {
+    document.getElementById("app").classList.toggle("panel-hidden");
+  };
+  $$(".tab").forEach((t) => (t.onclick = () => switchPanel(t.dataset.tab)));
+  $$(".side-link").forEach((b) => {
+    b.onclick = () => {
+      const what = b.dataset.open;
+      if (what === "settings") openSettings();
+      if (what === "plugins") openPlugins();
+      if (what === "groups") openGroups();
+    };
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeModal();
+    if (e.key === "n" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      openAddBot();
+    }
+  });
+}
+
+async function pollHealth() {
+  try {
+    const h = await api("/api/health");
+    const mb = (h.rss / 1024 / 1024).toFixed(0);
+    $("#ram").textContent = `core ${mb} MB · ${h.bots} bots`;
+  } catch {
+    $("#ram").textContent = "core offline";
+  }
+  setTimeout(pollHealth, 5000);
+}
+
+// ── helpers ───────────────────────────────────────────────────────────
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function pretty(o) {
+  if (o == null) return "";
+  if (typeof o === "string") return o;
+  return JSON.stringify(o, null, 2);
+}
+function renderMarkdown(t) {
+  const s = escapeHtml(t);
+  return s
+    .replace(/```([\s\S]*?)```/g, (_, code) => `<pre>${code.trim()}</pre>`)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/^### (.*)$/gm, "<b>$1</b>")
+    .replace(/^## (.*)$/gm, "<b>$1</b>");
+}
+function toast(text, kind) {
+  const t = el("div", "status-line " + (kind === "err" ? "err" : "ok"), text);
+  t.style.cssText = "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--bg-2);border:1px solid var(--line);padding:9px 14px;border-radius:10px;z-index:99;max-width:70vw";
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 4200);
+}
+
+function pushDm(ev) {
+  if (ev.to === S.active || ev.from === S.active) {
+    pushNotice(`DM ${ev.fromName} → ${ev.toName}: ${ev.text.slice(0, 160)}`, "info");
+  }
+}
+function pushGroupSystem(ev) {
+  pushNotice(ev.text, "warn");
+}
+function pushCouncil(ev) {
+  if (ev.phase === "round") {
+    const avg = ev.scores?.avg?.toFixed?.(2) ?? "—";
+    pushNotice(`Council round ${ev.round}: avg ${avg}/10`, "info");
+  }
+  if (ev.phase === "done") pushNotice(`Council finished — ${ev.passed ? "target reached" : "stopped"}`, ev.passed ? "info" : "warn");
+}
+
+// ── modals (shared) ───────────────────────────────────────────────────
+function openModal({ title, body, actions = [], nav = null, wide = false }) {
+  closeModal();
+  const scrim = el("div", "scrim");
+  const modal = el("div", "modal" + (wide ? " wide" : ""));
+  let navEl = null;
+  if (nav) {
+    navEl = el("div", "modal-nav");
+    nav.items.forEach((item, i) => {
+      const b = el("button", i === 0 ? "active" : "", item.label);
+      b.onclick = () => {
+        $$(".modal-nav button", navEl).forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        items[i].render();
+      };
+      navEl.appendChild(b);
+    });
+    modal.appendChild(navEl);
+  }
+  const main = el("div", "modal-main");
+  const head = el("div", "modal-head");
+  head.append(el("div", "modal-title", title));
+  const x = el("button", "icon-btn", "✕");
+  x.onclick = closeModal;
+  head.appendChild(x);
+  const bodyEl = el("div", "modal-body");
+  const foot = el("div", "modal-foot");
+  const items = nav?.items || [];
+  for (const a of actions) {
+    const b = el("button", "btn" + (a.primary ? " primary" : "") + (a.danger ? " danger" : "") + (a.ghost ? " ghost" : ""), a.label);
+    b.onclick = async () => {
+      const done = a.onClick ? await a.onClick() : true;
+      if (done !== false) closeModal();
+    };
+    foot.appendChild(b);
+  }
+  main.append(head, bodyEl, foot);
+  modal.appendChild(main);
+  scrim.appendChild(modal);
+  scrim.onclick = (e) => e.target === scrim && closeModal();
+  $("#modal-root").appendChild(scrim);
+  if (nav) {
+    items[0].render();
+    // nav item renderers get the same body element
+  } else {
+    body(bodyEl);
+  }
+  return { bodyEl, close: closeModal };
+}
+function closeModal() {
+  $("#modal-root").innerHTML = "";
+}
+
+// ── static UI bits that live in JS (kept out of core) ─────────────────
+boot();
+
+// ── add-bot wizard ────────────────────────────────────────────────────
+let WIZ = null;
+
+function openAddBot() {
+  WIZ = { type: "api-pi", name: "", lane: "tokenrouter", model: "deepseek/deepseek-v4.1-flash-1214-free", url: "https://muse.ai", hermesHome: null, adapter: "capy", command: "", preset: "antigravity" };
+  const { bodyEl } = openModal({
+    title: "Add a bot",
+    wide: true,
+    body: (root) => renderWizard(root),
+    actions: [
+      { label: "Cancel", ghost: true },
+      {
+        label: "Create bot",
+        primary: true,
+        onClick: async () => {
+          const created = await createFromWizard();
+          if (!created) return false;
+          await reloadBots();
+          await selectBot(created.id);
+          return true;
+        },
+      },
+    ],
+  });
+  renderWizard(bodyEl);
+}
+
+function renderWizard(root) {
+  root.innerHTML = "";
+  const types = [
+    ["api-pi", "API bot", "Your own API lane, private Pi process. Own models.json, keys, MCPs, sessions."],
+    ["hermes", "Hermes bot", "Live link to an existing Hermes profile. No copy, no memory drift."],
+    ["codex", "Codex", "Drives the local codex app-server, same as T3."],
+    ["cli-acp", "CLI harness", "Antigravity / OpenCode / generic ACP, or a real terminal."],
+    ["t3-adapter", "Adapter app", "DeepAI, Capy, Freebuff (FreeAI off by default)."],
+    ["web", "Web bot", "An embedded page with its own persistent login (Muse, any site)."],
+  ];
+  const grid = el("div", "type-grid");
+  for (const [id, label, desc] of types) {
+    const c = el("div", "type-card" + (WIZ.type === id ? " on" : ""));
+    c.innerHTML = `<b>${label}</b><span>${desc}</span>`;
+    c.onclick = () => {
+      WIZ.type = id;
+      renderWizard(root);
+    };
+    grid.appendChild(c);
+  }
+  root.appendChild(field("Bot type", grid));
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.placeholder = "e.g. Scout, Hugo, Haley";
+  nameInput.value = WIZ.name;
+  nameInput.oninput = () => (WIZ.name = nameInput.value);
+  root.appendChild(field("Name", nameInput));
+
+  if (WIZ.type === "api-pi") {
+    const laneSel = document.createElement("select");
+    for (const l of S.lanes) {
+      const o = document.createElement("option");
+      o.value = l.id;
+      o.textContent = `${l.name}${l.ready ? "" : " · dormant (no key)"}`;
+      o.disabled = false;
+      if (l.id === WIZ.lane) o.selected = true;
+      laneSel.appendChild(o);
+    }
+    laneSel.onchange = () => {
+      WIZ.lane = laneSel.value;
+      const lane = S.lanes.find((l) => l.id === WIZ.lane);
+      WIZ.model = lane?.models?.[0]?.id || "";
+      renderWizard(root);
+    };
+    const lane = S.lanes.find((l) => l.id === WIZ.lane);
+    const modelSel = document.createElement("select");
+    for (const m of lane?.models || []) {
+      const o = document.createElement("option");
+      o.value = m.id;
+      o.textContent = m.name || m.id;
+      if (m.id === WIZ.model) o.selected = true;
+      modelSel.appendChild(o);
+    }
+    modelSel.onchange = () => (WIZ.model = modelSel.value);
+    root.appendChild(field("API lane", laneSel));
+    root.appendChild(field("Model", modelSel));
+    const note = el("div", "status-line", lane?.ready ? "key found for this lane" : "no key in env — bot will start dormant");
+    note.classList.toggle("err", !lane?.ready);
+    root.appendChild(note);
+  }
+
+  if (WIZ.type === "hermes") {
+    const sel = document.createElement("select");
+    sel.innerHTML = `<option value="">scanning…</option>`;
+    api("/api/hermes/profiles").then(({ profiles }) => {
+      sel.innerHTML = "";
+      for (const p of profiles) {
+        const o = document.createElement("option");
+        o.value = p.home;
+        o.textContent = `${p.name}${p.gateway ? " · gateway running" : ""}`;
+        if (WIZ.hermesHome === p.home) o.selected = true;
+        sel.appendChild(o);
+      }
+      if (!WIZ.hermesHome && profiles[0]) WIZ.hermesHome = profiles[0].home;
+      if (profiles[0] && !WIZ.name) WIZ.name = profiles[0].name;
+    });
+    sel.onchange = () => (WIZ.hermesHome = sel.value);
+    root.appendChild(field("Hermes profile", sel));
+    root.appendChild(el("div", "status-line", "Links in place via `hermes acp`. If its gateway is running you'll get a double-writer warning."));
+  }
+
+  if (WIZ.type === "t3-adapter") {
+    const sel = document.createElement("select");
+    for (const [id, a] of Object.entries({ capy: "Capy", deepai: "DeepAI", freebuff: "Freebuff", freeai: "FreeAI (disabled)" })) {
+      const o = document.createElement("option");
+      o.value = id;
+      o.textContent = a;
+      if (id === WIZ.adapter) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => (WIZ.adapter = sel.value);
+    root.appendChild(field("Adapter", sel));
+  }
+
+  if (WIZ.type === "cli-acp") {
+    const sel = document.createElement("select");
+    for (const [id, p] of Object.entries({ antigravity: "Antigravity (ACP)", "antigravity-agy": "Antigravity (terminal)", opencode: "OpenCode (ACP)", "generic-acp": "Generic ACP command", "generic-terminal": "Generic terminal" })) {
+      const o = document.createElement("option");
+      o.value = id;
+      o.textContent = p;
+      if (id === WIZ.preset) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => (WIZ.preset = sel.value);
+    root.appendChild(field("Harness", sel));
+    if (WIZ.preset.startsWith("generic")) {
+      const cmd = document.createElement("input");
+      cmd.type = "text";
+      cmd.placeholder = "/path/to/harness --acp";
+      cmd.value = WIZ.command;
+      cmd.oninput = () => (WIZ.command = cmd.value);
+      root.appendChild(field("Command", cmd));
+    }
+  }
+
+  if (WIZ.type === "web") {
+    const url = document.createElement("input");
+    url.type = "url";
+    url.value = WIZ.url;
+    url.oninput = () => (WIZ.url = url.value);
+    root.appendChild(field("Page URL", url));
+    root.appendChild(el("div", "status-line", "A web bot is a window, not an agent the app can message. You log in; the app never reads the page."));
+  }
+}
+
+async function createFromWizard() {
+  const name = (WIZ.name || "").trim() || "New bot";
+  const body = { name, type: WIZ.type };
+  if (WIZ.type === "api-pi") {
+    body.lane = WIZ.lane;
+    body.model = `${WIZ.lane}/${WIZ.model}`;
+  }
+  if (WIZ.type === "hermes") body.driver = { hermesHome: WIZ.hermesHome };
+  if (WIZ.type === "hermes") body.model = "hermes profile";
+  if (WIZ.type === "codex") body.model = "gpt-6-luna";
+  if (WIZ.type === "t3-adapter") {
+    body.driver = { adapter: WIZ.adapter };
+    body.model = WIZ.adapter === "capy" ? "particle/particle-1" : "";
+  }
+  if (WIZ.type === "cli-acp") body.driver = { preset: WIZ.preset, command: WIZ.command };
+  if (WIZ.type === "web") body.driver = { url: WIZ.url };
+  const { bot } = await api("/api/bots", { body });
+  return bot;
+}
+
+function field(label, node) {
+  const f = el("div", "field");
+  f.appendChild(el("label", "", label));
+  f.appendChild(node);
+  return f;
+}
+
+// ── bot editor ────────────────────────────────────────────────────────
+async function openBotEditor(botId) {
+  const data = await api(`/api/bots/${botId}`);
+  const bot = data.bot;
+  const draft = { ...bot, soul: data.soul, memory: data.memory };
+
+  const bodyEl = () => document.createElement("div");
+  const tabs = [
+    {
+      label: "Identity",
+      render: (r) => {
+        r.innerHTML = "";
+        const name = document.createElement("input");
+        name.type = "text";
+        name.value = draft.name;
+        name.oninput = () => (draft.name = name.value);
+        r.appendChild(field("Name", name));
+
+        const av = document.createElement("input");
+        av.type = "text";
+        av.placeholder = "image path or https URL (blank = provider icon)";
+        av.value = draft.avatar || "";
+        av.oninput = () => (draft.avatar = av.value || null);
+        r.appendChild(field("Avatar", av));
+
+        const desc = document.createElement("textarea");
+        desc.style.minHeight = "70px";
+        desc.value = draft.description || "";
+        desc.oninput = () => (draft.description = desc.value);
+        r.appendChild(field("Description", desc));
+
+        const meta = el("div", "status-line", `type ${bot.type} · id ${bot.id} · workspace data/bots/${bot.id}/workspace`);
+        r.appendChild(meta);
+      },
+    },
+    {
+      label: "Soul",
+      render: (r) => {
+        r.innerHTML = "";
+        const ta = document.createElement("textarea");
+        ta.value = draft.soul;
+        ta.style.minHeight = "340px";
+        ta.oninput = () => (draft.soul = ta.value);
+        r.appendChild(field("SOUL.md — written into the bot's SYSTEM.md, editable by hand", ta));
+      },
+    },
+    {
+      label: "Memory",
+      render: (r) => {
+        r.innerHTML = "";
+        const ta = document.createElement("textarea");
+        ta.value = draft.memory;
+        ta.style.minHeight = "340px";
+        ta.oninput = () => (draft.memory = ta.value);
+        r.appendChild(field("MEMORY.md — the bot appends here; nothing else writes it", ta));
+      },
+    },
+    {
+      label: "Model / API",
+      render: (r) => {
+        r.innerHTML = "";
+        if (bot.type !== "api-pi") {
+          r.appendChild(el("div", "status-line", `This bot type uses its harness's own model selection (${bot.type}). Change it in the chat header or the harness.`));
+          return;
+        }
+        const laneSel = document.createElement("select");
+        for (const l of S.lanes) {
+          const o = document.createElement("option");
+          o.value = l.id;
+          o.textContent = `${l.name}${l.ready ? "" : " · dormant"}`;
+          if (l.id === draft.lane) o.selected = true;
+          laneSel.appendChild(o);
+        }
+        const modelSel = document.createElement("select");
+        const fillModels = () => {
+          modelSel.innerHTML = "";
+          const lane = S.lanes.find((l) => l.id === laneSel.value);
+          for (const m of lane?.models || []) {
+            const o = document.createElement("option");
+            o.value = m.id;
+            o.textContent = m.name || m.id;
+            if (draft.model?.endsWith(m.id)) o.selected = true;
+            modelSel.appendChild(o);
+          }
+        };
+        fillModels();
+        laneSel.onchange = () => {
+          draft.lane = laneSel.value;
+          fillModels();
+          draft.model = `${laneSel.value}/${modelSel.value}`;
+        };
+        modelSel.onchange = () => (draft.model = `${laneSel.value}/${modelSel.value}`);
+        const think = document.createElement("select");
+        for (const lvl of ["off", "minimal", "low", "medium", "high", "xhigh"]) {
+          const o = document.createElement("option");
+          o.value = lvl;
+          o.textContent = lvl;
+          if (lvl === draft.thinking) o.selected = true;
+          think.appendChild(o);
+        }
+        think.onchange = () => (draft.thinking = think.value);
+        r.append(field("Lane", laneSel), field("Model", modelSel), field("Thinking", think));
+
+        const t = el("button", "btn", "Test connection");
+        const out = el("div", "status-line", "");
+        t.onclick = async () => {
+          out.textContent = "testing…";
+          out.className = "status-line";
+          await api(`/api/bots/${botId}`, { method: "PATCH", body: { lane: draft.lane, model: draft.model, thinking: draft.thinking } });
+          const res = await api(`/api/bots/${botId}/test`, { body: { prompt: "Reply with exactly: ready" } });
+          out.textContent = res.ok ? `ok in ${(res.ms / 1000).toFixed(1)}s — "${(res.reply || "").slice(0, 60)}"` : `failed: ${res.error}`;
+          out.className = "status-line " + (res.ok ? "ok" : "err");
+        };
+        r.append(t, out);
+      },
+    },
+    {
+      label: "Tools & MCPs",
+      render: (r) => {
+        r.innerHTML = "";
+        r.appendChild(el("div", "muted", "Computer-use lanes are app-native. Toggling one off keeps it out of the bot's context."));
+        const row = el("div", "chips");
+        const lanes = [
+          ["hypruse", "Computer (hypruse)"],
+          ["obscura", "Browser (Obscura)"],
+          ["chrome", "Chrome (backup)"],
+        ];
+        for (const [k, label] of lanes) {
+          const c = el("button", "chip" + (draft.computer?.[k] !== false ? " on" : ""), label);
+          c.onclick = () => {
+            draft.computer = { ...(draft.computer || {}), [k]: !(draft.computer?.[k] !== false) };
+            c.classList.toggle("on");
+          };
+          row.appendChild(c);
+        }
+        r.appendChild(field("Lanes", row));
+
+        const mcpRow = el("div", "chips");
+        api("/api/mcps").then(({ available }) => {
+          for (const m of available) {
+            const on = (draft.mcps || []).includes(m.name);
+            const c = el("button", "chip" + (on ? " on" : ""), m.name);
+            c.onclick = () => {
+              const set = new Set(draft.mcps || []);
+              set.has(m.name) ? set.delete(m.name) : set.add(m.name);
+              draft.mcps = [...set];
+              c.classList.toggle("on");
+            };
+            mcpRow.appendChild(c);
+          }
+          if (!available.length) mcpRow.appendChild(el("span", "muted", "no extra MCP servers configured (data/mcps.json)"));
+        });
+        r.appendChild(field("Extra MCP servers", mcpRow));
+      },
+    },
+    {
+      label: "Computer",
+      render: (r) => {
+        r.innerHTML = "";
+        r.appendChild(el("div", "muted", "Bots drive this laptop. Input is serialized behind a visible lock, and only windows the bot launched are touchable."));
+        const b = el("button", "btn", "Test all three lanes");
+        const out = el("div", "status-line", "");
+        b.onclick = async () => {
+          out.textContent = "testing…";
+          const res = await api("/api/computer/test", { body: {} });
+          out.className = "status-line";
+          out.textContent = Object.entries(res).map(([k, v]) => `${k}: ${v.ok ? "ok" : "fail"} — ${v.detail || ""}`).join("\n");
+        };
+        r.append(b, out);
+      },
+    },
+    {
+      label: "Composio",
+      render: (r) => {
+        r.innerHTML = "";
+        const out = el("div", "status-line", "loading…");
+        r.appendChild(out);
+        api("/api/composio").then((cs) => {
+          r.innerHTML = "";
+          if (!cs.hasKey) {
+            r.appendChild(el("div", "status-line err", cs.error || "no Composio key"));
+            return;
+          }
+          r.appendChild(el("div", "muted", `Each bot gets its own Composio entity, so accounts are never shared. Entity: botws-${bot.id}`));
+          const mine = cs.bots?.[bot.id];
+          if (mine) {
+            r.appendChild(el("div", "status-line ok", `enabled toolkits: ${mine.toolkits.join(", ") || "none"}`));
+          }
+          const tk = document.createElement("input");
+          tk.type = "text";
+          tk.placeholder = "toolkit slug, e.g. gmail";
+          const row = el("div", "chips");
+          const connect = el("button", "btn", "Connect account");
+          const st = el("div", "status-line", "");
+          connect.onclick = async () => {
+            st.textContent = "starting Composio auth flow…";
+            const res = await api("/api/composio/connect", { body: { botId: bot.id, toolkit: tk.value.trim() } });
+            if (res.ok) {
+              st.className = "status-line ok";
+              st.innerHTML = res.redirectUrl ? `Authorize here: <a href="${res.redirectUrl}" target="_blank">${res.redirectUrl.slice(0, 60)}…</a>` : "flow started";
+            } else {
+              st.className = "status-line err";
+              st.textContent = res.error;
+            }
+          };
+          r.append(field("Toolkit", tk), row, connect, st);
+        });
+      },
+    },
+  ];
+
+  const scrim = document.createElement("div");
+  scrim.className = "scrim";
+  const modal = el("div", "modal wide");
+  const nav = el("div", "modal-nav");
+  const main = el("div", "modal-main");
+  const head = el("div", "modal-head");
+  head.appendChild(el("div", "modal-title", `Edit ${bot.name}`));
+  const x = el("button", "icon-btn", "✕");
+  x.onclick = closeModal;
+  head.appendChild(x);
+  const bodyRoot = el("div", "modal-body");
+  const foot = el("div", "modal-foot");
+  const save = el("button", "btn primary", "Save");
+  const cancel = el("button", "btn ghost", "Cancel");
+  cancel.onclick = closeModal;
+  save.onclick = async () => {
+    await api(`/api/bots/${botId}`, {
+      method: "PATCH",
+      body: {
+        name: draft.name,
+        avatar: draft.avatar,
+        description: draft.description,
+        lane: draft.lane,
+        model: draft.model,
+        thinking: draft.thinking,
+        computer: draft.computer,
+        mcps: draft.mcps,
+        soul: draft.soul,
+        memory: draft.memory,
+        orchestrator: draft.orchestrator,
+        driver: draft.driver,
+      },
+    });
+    closeModal();
+    await reloadBots();
+    if (S.active === botId) {
+      renderHead();
+      renderBots();
+    }
+    toast("Bot saved");
+  };
+  foot.append(cancel, save);
+
+  tabs.forEach((t, i) => {
+    const b = el("button", i === 0 ? "active" : "", t.label);
+    b.onclick = () => {
+      [...nav.children].forEach((c) => c.classList.remove("active"));
+      b.classList.add("active");
+      bodyRoot.innerHTML = "";
+      t.render(bodyRoot);
+    };
+    nav.appendChild(b);
+  });
+  main.append(head, bodyRoot, foot);
+  modal.append(nav, main);
+  scrim.appendChild(modal);
+  scrim.onclick = (e) => e.target === scrim && closeModal();
+  document.getElementById("modal-root").appendChild(scrim);
+  tabs[0].render(bodyRoot);
+}
+
+// ── settings ──────────────────────────────────────────────────────────
+function openSettings() {
+  const items = [
+    {
+      label: "Appearance",
+      render: (r) => {
+        r.innerHTML = "";
+        const themes = ["dark", "light"];
+        const row = el("div", "chips");
+        for (const t of themes) {
+          const c = el("button", "chip" + ((S.settings.theme || "dark") === t ? " on" : ""), t);
+          c.onclick = () => {
+            S.settings.theme = t;
+            localStorage.setItem("botws.settings", JSON.stringify(S.settings));
+            document.documentElement.dataset.theme = t;
+            [...row.children].forEach((x) => x.classList.remove("on"));
+            c.classList.add("on");
+          };
+          row.appendChild(c);
+        }
+        r.appendChild(field("Theme", row));
+        r.appendChild(el("div", "muted", "Colors, fonts and spacing are CSS variables in ui/style.css — edit them live."));
+        const font = document.createElement("input");
+        font.type = "text";
+        font.placeholder = "--font value";
+        font.value = S.settings.font || "";
+        font.oninput = () => {
+          S.settings.font = font.value;
+          localStorage.setItem("botws.settings", JSON.stringify(S.settings));
+          document.documentElement.style.setProperty("--font", font.value);
+        };
+        r.appendChild(field("Font family override", font));
+      },
+    },
+    {
+      label: "Computer",
+      render: (r) => {
+        r.innerHTML = "";
+        const out = el("div", "status-line", "loading…");
+        r.appendChild(out);
+        api("/api/computer").then((cs) => {
+          r.innerHTML = "";
+          const t = el("table", "grid");
+          t.innerHTML = `<tr><th>Lane</th><th>Tool</th><th>Installed</th><th>Version</th></tr>`;
+          for (const [id, l] of Object.entries(cs.lanes)) {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td>${l.label}</td><td>${l.tool}</td><td>${l.ok ? "yes" : "no"}</td><td>${l.version || "—"}</td>`;
+            t.appendChild(tr);
+          }
+          r.appendChild(t);
+          for (const [k, v] of Object.entries(cs.rules)) r.appendChild(el("div", "status-line", `${k}: ${v}`));
+          const b = el("button", "btn primary", "Run lane tests (one real call each)");
+          const res = el("div", "status-line", "");
+          b.onclick = async () => {
+            res.textContent = "testing…";
+            const out2 = await api("/api/computer/test", { body: {} });
+            res.textContent = Object.entries(out2).map(([k, v]) => `${k}: ${v.ok ? "ok" : "fail"} — ${v.detail || ""}`).join("\n");
+            res.className = "status-line";
+          };
+          r.append(b, res);
+        });
+      },
+    },
+    {
+      label: "Lanes",
+      render: (r) => {
+        r.innerHTML = "";
+        for (const l of S.lanes) {
+          const d = el("div", "status-line" + (l.ready ? " ok" : ""));
+          d.textContent = `${l.name} — ${l.baseUrl} · key ${l.keyEnv} · ${l.ready ? "ready" : "dormant (no key)"}`;
+          r.appendChild(d);
+        }
+        r.appendChild(el("div", "muted", "Add your own lane: data/lanes.json (see docs/MODDING.md). Keys live in env files, never here."));
+      },
+    },
+    {
+      label: "About",
+      render: (r) => {
+        r.innerHTML = "";
+        r.appendChild(el("div", "status-line", "Bot Workstation — a bot registry + shell, not a harness."));
+        r.appendChild(el("div", "muted", "Bots are folders under data/bots/. Everything is editable by hand."));
+        api("/api/health").then((h) => r.appendChild(el("div", "status-line", `core rss ${(h.rss / 1048576).toFixed(1)} MB · pid ${h.pid}`)));
+      },
+    },
+  ];
+  const scrim = el("div", "scrim");
+  const modal = el("div", "modal");
+  const nav = el("div", "modal-nav");
+  const main = el("div", "modal-main");
+  const head = el("div", "modal-head");
+  head.appendChild(el("div", "modal-title", "Settings"));
+  const x = el("button", "icon-btn", "✕");
+  x.onclick = closeModal;
+  head.appendChild(x);
+  const bodyRoot = el("div", "modal-body");
+  const foot = el("div", "modal-foot");
+  foot.appendChild(el("button", "btn ghost", "Close")).onclick = closeModal;
+  main.append(head, bodyRoot, foot);
+  items.forEach((it, i) => {
+    const b = el("button", i === 0 ? "active" : "", it.label);
+    b.onclick = () => {
+      [...nav.children].forEach((c) => c.classList.remove("active"));
+      b.classList.add("active");
+      bodyRoot.innerHTML = "";
+      it.render(bodyRoot);
+    };
+    nav.appendChild(b);
+  });
+  modal.append(nav, main);
+  scrim.appendChild(modal);
+  scrim.onclick = (e) => e.target === scrim && closeModal();
+  document.getElementById("modal-root").appendChild(scrim);
+  items[0].render(bodyRoot);
+}
+
+// ── plugins / tools browser ───────────────────────────────────────────
+function openPlugins() {
+  let q = "";
+  let cat = "all";
+  const { bodyEl } = openModal({
+    title: "Plugins & tools",
+    wide: true,
+    body: (root) => renderPlugins(root, q, cat, (nq, nc) => {
+      q = nq;
+      cat = nc;
+      renderPlugins(root, q, cat);
+    }),
+    actions: [{ label: "Done", primary: true }],
+  });
+  renderPlugins(bodyEl, q, cat);
+}
+function renderPlugins(root, q, cat) {
+  root.innerHTML = "";
+  const search = document.createElement("input");
+  search.type = "text";
+  search.placeholder = "Search tools…";
+  search.value = q;
+  const row = el("div", "chips");
+  for (const c of ["all", "computer", "browser", "network", "harness"]) {
+    const b = el("button", "chip" + (cat === c ? " on" : ""), c);
+    b.onclick = () => renderPlugins(root, q, c);
+    row.appendChild(b);
+  }
+  search.oninput = () => renderPlugins(root, search.value, cat);
+  root.append(field("Search", search), row);
+  const grid = el("div", "plugin-grid");
+  const items = [
+    { name: "hypruse", kind: "computer", desc: "Screenshot, click, type, window control on this Hyprland laptop. Serialized behind a visible lock." },
+    { name: "Obscura", kind: "browser", desc: "Agent browser with a per-bot profile. Primary web lane." },
+    { name: "Chrome DevTools", kind: "browser", desc: "Backup lane on your real Chromium: logins, uploads, dialogs, multi-tab." },
+    { name: "Bot network", kind: "network", desc: "bot_roster + bot_message: DM another bot, ask its memory, hand off work." },
+    { name: "Composio", kind: "network", desc: "Email and account access, one entity per bot." },
+    { name: "Pi subagents", kind: "harness", desc: "Already installed in your Pi setup; available inside API bots." },
+  ];
+  for (const it of items) {
+    if (cat !== "all" && it.kind !== cat) continue;
+    if (q && !(it.name + it.desc).toLowerCase().includes(q.toLowerCase())) continue;
+    const card = el("div", "plugin");
+    card.innerHTML = `<b>${it.name}</b><p>${it.desc}</p>`;
+    const badge = el("span", "cc-badge" + (it.kind === "browser" ? " browser" : ""), it.kind);
+    card.appendChild(badge);
+    grid.appendChild(card);
+  }
+  root.appendChild(grid);
+  root.appendChild(el("div", "muted", "Every bot gets the three computer lanes plus the bot network by default. Toggle per bot in Edit → Tools & MCPs."));
+}
+
+// ── groups ────────────────────────────────────────────────────────────
+async function openGroups(opts = {}) {
+  const { groups } = await api("/api/groups");
+  S.groups = groups;
+  const { bodyEl } = openModal({
+    title: "Group chats",
+    wide: true,
+    body: (root) => renderGroups(root, opts),
+    actions: [{ label: "Close", ghost: true }],
+  });
+  renderGroups(bodyEl, opts);
+}
+function renderGroups(root, opts) {
+  root.innerHTML = "";
+  const name = document.createElement("input");
+  name.type = "text";
+  name.placeholder = "Group name";
+  const bots = el("div", "chips");
+  const picked = new Set(opts.addBot ? [opts.addBot] : []);
+  for (const b of S.bots) {
+    const c = el("button", "chip" + (picked.has(b.id) ? " on" : ""), b.name);
+    c.onclick = () => {
+      picked.has(b.id) ? picked.delete(b.id) : picked.add(b.id);
+      c.classList.toggle("on");
+    };
+    bots.appendChild(c);
+  }
+  const cap = document.createElement("input");
+  cap.type = "number";
+  cap.value = "10";
+  cap.min = "1";
+  const create = el("button", "btn primary", "Create group");
+  create.onclick = async () => {
+    if (!name.value.trim() || !picked.size) return toast("Name and at least two bots", "err");
+    await api("/api/groups", { body: { name: name.value.trim(), bots: [...picked], botTurnCap: Number(cap.value) } });
+    toast("Group created");
+    renderGroups(root, {});
+  };
+  root.append(field("Name", name), field("Bots", bots), field("Bot-only turn cap", cap), create);
+  root.appendChild(el("div", "muted", "A group message goes to every bot; they coordinate and can @ each other. Isolation is unchanged — memory only moves by asking."));
+  if (S.groups.length) {
+    const list = el("div", "plugin-grid");
+    for (const g of S.groups) {
+      const card = el("div", "plugin");
+      const names = g.bots.map((id) => S.bots.find((b) => b.id === id)?.name || id).join(", ");
+      card.innerHTML = `<b>${g.name}</b><p>${names}</p><p class="muted">cap ${g.botTurnCap}</p>`;
+      const open = el("button", "btn ghost", "Open");
+      open.onclick = () => {
+        S.activeGroup = g.id;
+        closeModal();
+        toast(`Group "${g.name}" active — send a message to all ${g.bots.length} bots`);
+        $("#input").focus();
+      };
+      card.appendChild(open);
+      list.appendChild(card);
+    }
+    root.appendChild(list);
+  }
+}

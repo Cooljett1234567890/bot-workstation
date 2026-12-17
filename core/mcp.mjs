@@ -1,0 +1,95 @@
+// MCP wiring: the three app-native computer-use tools (hypruse / Obscura / Chrome
+// DevTools) plus the bot network. Per-bot toggles; nothing else is installed here.
+import path from "node:path";
+import fs from "node:fs";
+import { ensure } from "./util.mjs";
+
+const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
+
+export const APP_MCPS = {
+  hypruse: {
+    label: "Computer (hypruse)",
+    kind: "computer",
+    command: "node",
+    args: [path.join(ROOT, "core/mcp/hypruse.mjs")],
+  },
+  obscura: {
+    label: "Browser (Obscura)",
+    kind: "browser",
+    command: "obscura",
+    args: ["mcp", "--stealth", "--storage-dir", "{obscura}"],
+  },
+  chrome: {
+    label: "Chrome DevTools (backup)",
+    kind: "browser",
+    command: "npx",
+    args: ["-y", "chrome-devtools-mcp@latest", "--autoConnect"],
+  },
+  botnet: {
+    label: "Bot network",
+    kind: "network",
+    command: "node",
+    args: [path.join(ROOT, "core/mcp/botnet.mjs")],
+  },
+};
+
+// Names that must never be duplicated: one lane per purpose, so a model can't pick
+// "browser" when it meant "computer" and vice versa.
+export function wiringFor(bot, paths) {
+  const servers = {};
+  ensure(paths.obscura);
+  const c = bot.computer || {};
+  // botnet is always on: every bot can DM another bot.
+  servers.botnet = {
+    command: "node",
+    args: [path.join(ROOT, "core/mcp/botnet.mjs")],
+    env: { BOTWS_BOT_ID: bot.id, BOTWS_ROOT: path.resolve(ROOT) },
+    description: "Message another bot directly (bot_message) and list the roster (bot_roster).",
+  };
+  if (c.hypruse !== false) {
+    servers.hypruse = {
+      command: "node",
+      args: [path.join(ROOT, "core/mcp/hypruse.mjs")],
+      env: { BOTWS_BOT_ID: bot.id, BOTWS_ROOT: path.resolve(ROOT) },
+      description:
+        "Drive Jett's REAL desktop (screenshot, click, type, window control). Use for desktop/app tasks only, never for web pages.",
+    };
+  }
+  if (c.obscura !== false) {
+    servers.obscura = {
+      command: "obscura",
+      args: ["mcp", "--stealth", "--storage-dir", paths.obscura],
+      description:
+        "Agent browser with its own isolated profile for this bot. FIRST CHOICE for web pages, navigation and scraping.",
+    };
+  }
+  if (c.chrome !== false) {
+    servers["chrome-devtools"] = {
+      command: "npx",
+      args: ["-y", "chrome-devtools-mcp@latest", "--autoConnect"],
+      description:
+        "Backup browser lane on Jett's real Chromium: pages Obscura cannot render, logins, uploads, dialogs, multi-tab, real DevTools. Say when you fall back and why.",
+    };
+  }
+  // The user's own MCP servers, if they add any later (data/mcps.json).
+  try {
+    const extra = JSON.parse(fs.readFileSync(path.join(ROOT, "data/mcps.json"), "utf8"));
+    for (const [name, srv] of Object.entries(extra.mcpServers || {})) {
+      if (bot.mcps?.includes(name)) servers[name] = srv;
+    }
+  } catch {}
+  return servers;
+}
+
+export function installedCheck() {
+  const out = {};
+  const which = (b) => {
+    try {
+      const { execFileSync } = require("node:child_process");
+      return execFileSync("sh", ["-c", `command -v ${b}`]).toString().trim();
+    } catch {
+      return null;
+    }
+  };
+  return out;
+}
