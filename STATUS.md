@@ -39,6 +39,19 @@ no measurable delta, and the report names each specific difference that cannot c
 * Judges: `codex`/gpt-6-luna (pinned), plus two more vision-capable lanes per round
   (DeepAI Astra, Antigravity Gemini). All three must say 10.
 
+### Round log (main surface — in progress, not yet gated)
+
+* **Rounds 33–34:** REF-08 structure pass — sidebar 311 px, header pill 131×44 `#171717`,
+  centered thread date, footer pill + round button, composer `#292929`.
+* **Rounds 35–36:** waveform send icon, blob sidebar avatar, centered Plugins footer pill
+  (w-arrows/tray icon). Blind scores r36: omni 10 · capy 8 · super-vl 7 (hallucinated
+  panel state — discarded) · deepai 401 · kimi 503.
+* **Rounds 37–38:** A/B/C structured ask card (real `kind:"ask"` renderer + demo seed),
+  capy spacing fixes: chat bg `#090909`, muted `#8e8e8e`, placeholder `#5f5f5f`,
+  composer 48 px with 32 px plus chip / 33 px mic / white send, bubble padding 6×15,
+  thread top offset 26 px, full-width ask card, footer pill 42 px / circle 40 px.
+  Waiting on three distinct 10/10 judges; main is **not gated** and AB- is not opened.
+
 ---
 
 ## 2. App inventory — what actually exists (verified by `wc -l`)

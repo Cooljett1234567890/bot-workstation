@@ -165,7 +165,7 @@ function renderSidebarTitle() {
   box.classList.remove("empty");
   if (S.active) {
     const img = el("span", "side-title-av");
-    img.innerHTML = avatarSvg(b || {}, { size: 70 });
+    img.innerHTML = avatarSvg({ ...(b || {}), avatarShape: "blob" }, { size: 70 });
     box.appendChild(img);
     box.appendChild(el("div", "side-title-name", b?.name || ""));
     return;
@@ -358,6 +358,62 @@ async function selectBot(botId) {
 }
 
 // ── thread ────────────────────────────────────────────────────────────
+function renderAskCard(m) {
+  const card = el("div", "ask-card");
+  const head = el("div", "ask-head");
+  head.appendChild(el("div", "ask-title", m.text || "What would you like to do?"));
+  const x = el("button", "ask-x", "×");
+  x.title = "Dismiss";
+  x.onclick = () => card.remove();
+  head.appendChild(x);
+  if (m.detail) head.appendChild(el("div", "ask-detail", m.detail));
+  card.appendChild(head);
+  const opts = el("div", "ask-opts");
+  (m.options || []).forEach((o) => {
+    const row = el("button", "ask-opt");
+    row.type = "button";
+    row.appendChild(el("span", "ask-key", o.key));
+    const txt = el("span", "ask-opt-text");
+    txt.appendChild(el("b", "", o.title));
+    if (o.desc) txt.appendChild(el("span", "", o.desc));
+    row.appendChild(txt);
+    row.onclick = () => {
+      const inp = $("#input");
+      if (inp) { inp.value = `${o.key}. ${o.title}`; inp.dispatchEvent(new Event("input", { bubbles: true })); submit(); }
+    };
+    opts.appendChild(row);
+  });
+  card.appendChild(opts);
+  const box = el("input", "ask-free");
+  box.type = "text";
+  box.placeholder = m.placeholder || "Type your own answer";
+  box.onkeydown = (e) => {
+    if (e.key === "Enter" && box.value.trim()) {
+      const inp = $("#input");
+      if (inp) { inp.value = box.value.trim(); inp.dispatchEvent(new Event("input", { bubbles: true })); submit(); }
+    }
+  };
+  card.appendChild(box);
+  return card;
+}
+
+window.__demoAsk = () => {
+  const now = Date.now();
+  S.messages = [
+    { role: "assistant", at: now - 60000, text: "Hi, I'm your new bot. Slack, Google Calendar, Notion and Linear are connected, so I can get to work right away." },
+    { kind: "ask", role: "assistant", at: now, id: "ask_demo",
+      text: "What should I take on first?",
+      detail: "Coding and Slack catch-up go to other bots here. Anything else is fair game.",
+      options: [
+        { key: "A", title: "Planning & calendar", desc: "Free-time scheduling, making plans, weekly plans and routines" },
+        { key: "B", title: "Notion notes & records", desc: "Meeting notes, document drafting, database updates" },
+        { key: "C", title: "Everyday chores", desc: "Errands, file work, reminders and the like" },
+      ],
+      placeholder: "Type your own answer" },
+  ];
+  renderThread();
+};
+
 function renderThread() {
   const t = $("#thread");
   t.innerHTML = "";
@@ -404,6 +460,14 @@ function addMessage(m, live = true) {
   }
   if (m.role === "assistant" && !String(m.text || "").trim()) return;
   const b = currentBot();
+  if (m.kind === "ask" || m.ask) {
+    const wrap = el("div", "block bot ask-block");
+    wrap.dataset.mid = m.id || "";
+    wrap.appendChild(renderAskCard(m));
+    t.appendChild(wrap);
+    if (live) { S.messages.push(m); scrollBottom(); }
+    return wrap;
+  }
   const wrap = el("div", "block " + (m.role === "user" ? "me" : "bot"));
   if (m.from) wrap.classList.add("dm");
   const bubble = el("div", "bubble");

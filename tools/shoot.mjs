@@ -91,6 +91,8 @@ await ev(`(async () => {
   return b.id;
 })()`);
 await sleep(1200);
+await ev(`window.__demoAsk && window.__demoAsk()`);
+await sleep(400);
 await shot("main");
 
 // 2. a thread with messages: send a prompt through the API, then reload the thread

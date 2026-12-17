@@ -8,7 +8,7 @@
 */
 :root {
   /* ── surfaces (REF-08 measured; panel step invented to keep 3 layers distinct) ── */
-  --bg: #0b0b0b;          /* chat canvas */
+  --bg: #090909;          /* chat canvas */
   --bg-2: #101010;        /* right panel */
   --bg-3: #1c1c1c;        /* cards, inputs, composer */
   --bg-4: #232323;        /* hover / selected   [rakazo tokens.css:9 card] */
@@ -21,7 +21,7 @@
   /* ── text ── */
   --fg: #f5f5f5;          /* [rakazo tokens.css:8] */
   --fg-dim: #d9d9d9;
-  --muted: #a2a2a2;
+  --muted: #8e8e8e;
   --muted-soft: #f5f5f5a8; /* 66%  [rakazo tokens.css:22] */
   --faint: #8a8a8a;
   --faint-soft: #f5f5f58a; /* 54%  [rakazo tokens.css:23] */
