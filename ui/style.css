@@ -687,3 +687,10 @@ body.browser-chrome .traffic { display: flex; }
   border-radius: 9px; color: #ededed;
 }
 .ask-free::placeholder { color: #d2d2d2; }
+/* round-41: capy r40 — card side padding 13px, sidebar row box 57px pitch 64px, list top 202 */
+.ask-card { padding-left: 13px; padding-right: 13px; }
+.bot-list { padding-top: 12px; }
+.bot-row { height: 57px; }
+.bot-row + .bot-row { margin-top: 7px; }
+/* round-42: option row inset 9px matches ref badge at 24px from card edge */
+.ask-opt { padding-left: 9px; padding-right: 9px; }

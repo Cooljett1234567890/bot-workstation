@@ -14,6 +14,8 @@ const BASE = `http://127.0.0.1:${PORT}/`;
 const DEBUG_PORT = 9400 + Math.floor(Math.random() * 200);
 
 fs.mkdirSync(OUT, { recursive: true });
+const PROFILE = `/tmp/shoot-prof-${Date.now()}`;
+process.on("exit", () => { try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch {} });
 
 const chrome = spawn(
   "chromium",
@@ -23,7 +25,7 @@ const chrome = spawn(
     "--no-sandbox",
     "--hide-scrollbars",
     `--remote-debugging-port=${DEBUG_PORT}`,
-    `--user-data-dir=/tmp/shoot-prof-${Date.now()}`,
+    `--user-data-dir=${PROFILE}`,
     "--window-size=1280,800",
     "about:blank",
   ],

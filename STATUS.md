@@ -57,7 +57,12 @@ no measurable delta, and the report names each specific difference that cannot c
   rounded-square 23 px letter badges, 36 px answer field on `#0b0b0b`, 63 px option rows.
   Round-40 probes vs ref: card bg 35 vs 34, options 41 vs 41, input bg 11 vs 10,
   options block 191 px vs 189 px, composer 48 px vs 45–49 px, footer circle 40 vs 41.
-  Main is **not yet gated** until the third distinct judge returns 10; AB- is not opened.
+  Round-40 judges: omni **10**, super-vl **10**, capy **9** (card side padding 13 vs 16,
+  sidebar selected row 57 px vs 64, row list top 202 vs 194). Round-41/42 fixed exactly:
+  selected row box 57 px with 7 px gap (pitch 64) and list top 202 px (now measured 202–258
+  both), card side padding 13 px, option row inset 9 px (badge 24 px from card edge).
+  Round-42 judges dispatched (capy/omni/super-vl). Main is **not yet gated** until the
+  third distinct judge returns 10; AB- is not opened.
 
 ---
 
