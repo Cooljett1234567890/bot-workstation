@@ -60,7 +60,8 @@
   --fs-label: 12px;    --lh-label: 16px;
   --fs-sm: 13px;       --lh-sm: 18px;   /* body-sm */
   --fs: 14px;          --lh: 20px;      /* body */
-  --fs-md: 15px;       --lh-md: 22px;   /* body-lg — bubbles use this */
+  --fs-md: 15px;       --lh-md: 22px;   /* body-lg */
+  --lh-bubble: 18.5px; /* REF-08 measured line pitch; rakazo default was 22 */
   --fs-h3: 17px;       --lh-h3: 24px;
   --fs-lg: 17px;       --lh-lg: 24px;   /* heading3 */
   --fs-xl: 22px;       --lh-xl: 28px;   /* heading2 */
