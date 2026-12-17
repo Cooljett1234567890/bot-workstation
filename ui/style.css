@@ -758,7 +758,7 @@ body.onboarding #app { visibility: hidden; }
 .ob-card-ico { width: 50px; height: 50px; flex: none; display: grid; place-items: center; transform: translate(-6px, -4px); }
 .ob-card-ico svg { width: 60px; height: 60px; }
 .ob-card-txt { display: flex; flex-direction: column; gap: 6px; padding-top: 3px; max-width: 240px; position: relative; top: -1px; }
-.ob-card-txt b { font-size: 21px; line-height: 26px; font-weight: 500; letter-spacing: -.2px; color: #111; }
+.ob-card-txt b { font-size: 24px; line-height: 26px; font-weight: 500; letter-spacing: -.2px; color: #111; }
 .ob-card-txt span { font-size: 19.2px; line-height: 28px; color: #666; }
 
 

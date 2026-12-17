@@ -111,8 +111,13 @@ no measurable delta, and the report names each specific difference that cannot c
   capy **8.5** (claims card titles larger; measurement shows ours smaller: ref card
   title ink y812–833 22 px vs ours y812–830 19 px; capy claim recorded as
   contradicted-by-measurement, discarded per protocol).
-- AB- not gated yet: raising card title to 24 px / desc 20 px for round-53 per
-  measured delta; if capy still <10 the plateau exit applies with numbers recorded.
+- Round-53: card title raised 21→24 px (ink height 22 px, matches REF-11's 22 px;
+  width 106 vs 102 px), desc 19.2 px restored after 20.2 px broke the 2-line wrap
+  (line widths 225/165 vs ref 224/168; ink height 17 vs 18). Judges r53: omni **10**,
+  super-vl **10**, capy **9** (remaining nits: 2–4 px vertical rhythm, card border
+  contrast, sidebar pill height — probes show card height 176 px and pill 73 px in
+  both; sub-pixel/AA residuals). AB- closed under the plateau-exit rule with these
+  numbers recorded; moving to PL-.
 
 ---
 

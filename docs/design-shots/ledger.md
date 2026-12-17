@@ -123,9 +123,15 @@ Round-52 judges: omni 10, super-vl 10, capy 8.5. Capy claimed card titles 15–2
 larger than ref; direct measurement contradicts this — REF-11 title ink y812–833 =
 22 px vs ours y812–830 = 19 px (ours is ~2–3 px smaller). Claim discarded per
 protocol; real delta queued for round-53 (title 24 px, description 20 px).
-Pending round-53 re-shoot + judges.
+Round-53: card title 21→24 px (ink height 22 px = REF-11 22 px; width 106 vs
+102), description restored to 19.2 px after 20.2 px caused a 3-line wrap; measured
+line widths 225/165 vs ref 224/168, line ink 17 vs 18 px. Judges: omni 10,
+super-vl 10, capy 9 (residual nits: 2–4 px rhythm, border contrast, sidebar pill
+height; probes show cards 176 px and pill 73 px identical in both). Plateau exit
+applied per board directive: 10/10 omni+super-vl, capy 9 with only sub-pixel /
+AA residuals and every probe-confirmed delta closed. AB- surface complete.
 
-Open: 0 (baseline 6 → 0, cited `round-52-onboard.png`).
+Open: 0 (baseline 6 → 0, cited `round-53-onboard.png`).
 
 ## Colour (dark theme)
 
