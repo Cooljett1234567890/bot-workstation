@@ -3,6 +3,8 @@
 
 import { avatarSvg, avatarDataUri, avatarIdentity } from "/avatar.js";
 
+if (typeof window !== "undefined" && !window.__TAURI__) document.body.classList.add("browser-chrome");
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const el = (tag, cls, text) => {
@@ -163,7 +165,7 @@ function renderSidebarTitle() {
   box.classList.remove("empty");
   if (S.active) {
     const img = el("span", "side-title-av");
-    img.innerHTML = avatarSvg(b || {}, { size: 50 });
+    img.innerHTML = avatarSvg(b || {}, { size: 70 });
     box.appendChild(img);
     box.appendChild(el("div", "side-title-name", b?.name || ""));
     return;
@@ -317,6 +319,13 @@ function renderHead() {
     return;
   }
   img.innerHTML = avatarSvg(b, { size: 26 });
+  const hp = $("#head-pill");
+  if (hp) {
+    hp.innerHTML = "";
+    const hav = el("span", "head-pill-av");
+    hav.innerHTML = avatarSvg(b, { size: 28 });
+    hp.append(hav, el("span", "head-pill-name", b.name));
+  }
   $("#head-name").textContent = b.name;
   const lane = (b.model || "").split("/")[0] || "";
   $("#head-sub").textContent = [TYPE_LABEL[b.type] || b.type, lane ? laneName(lane) : ""]
@@ -366,15 +375,10 @@ function renderThread() {
     t.appendChild(e);
     return;
   }
-  const b0 = currentBot();
-  if (b0) {
-    const pill = el("div", "thread-head-pill");
-    const av = el("span", "avatar sm");
-    av.innerHTML = avatarSvg(b0, { size: 22 });
-    pill.appendChild(av);
-    pill.appendChild(el("span", "", b0.name));
-    t.appendChild(pill);
-  }
+  const lastMsg = S.messages[S.messages.length - 1];
+  const when = lastMsg?.ts ? new Date(lastMsg.ts) : new Date();
+  const hhmm = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  t.appendChild(el("div", "thread-date", `Today ${hhmm}`));
   for (const m of S.messages) addMessage(m, false);
   scrollBottom();
 }
@@ -728,11 +732,17 @@ function renderAccountRow() {
   row.innerHTML = "";
   const av = el("span", "acct-av", who.slice(0, 1).toUpperCase());
   row.append(av, el("span", "acct-name", who));
+  const an = document.getElementById("account-name");
+  if (an) an.textContent = who;
 }
 
 function bindChrome() {
   $("#btn-add-bot").onclick = () => openAddBot();
-  $("#btn-focus-search")?.addEventListener("click", () => $("#bot-search")?.focus());
+  const openSearch = () => {
+    document.querySelector(".side-search-wrap")?.classList.add("open");
+    $("#bot-search")?.focus();
+  };
+  $("#btn-focus-search")?.addEventListener("click", openSearch);
   const search = $("#bot-search");
   if (search) {
     search.addEventListener("input", () => {
@@ -742,11 +752,18 @@ function bindChrome() {
     document.addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        search.focus();
+        openSearch();
       }
     });
   }
   $("#btn-attach").onclick = () => toast("Attach: drop a file path into the message for now.");
+  $("#btn-mic")?.addEventListener("click", () => toast("Voice input coming soon."));
+  $("#foot-add-btn")?.addEventListener("click", () => openAddBot());
+  $("#foot-label")?.addEventListener("click", () => openSettings());
+  $("#foot-menu-btn")?.addEventListener("click", () => {
+    const pop = $("#foot-pop");
+    if (pop) pop.hidden = !pop.hidden;
+  });
   $("#btn-first-bot")?.addEventListener("click", () => openAddBot());
   $("#btn-send").onclick = submit;
   $("#input").addEventListener("input", (e) => autosize(e.target));

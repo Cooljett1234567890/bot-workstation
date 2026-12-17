@@ -44,6 +44,8 @@ font-size, so it stays open and carried.
 | D-025 | r13 | Broken preview image (`alt` text) | n/a (defect) | rendered literal "Obscura preview" | fixed — round-20 (real decoded Obscura capture in the panel) |
 | D-026 | r21 | Avatar glyph legibility | high-contrast readable character marks at 30 px | glyph rendered as a faint smudge; single-glyph ink was thin at 30 px | fixed — round-23 (multi-stroke marks, `#fdfdfd` ink on saturated fill, 12 distinct mark functions, 0 palette collisions across 4 bots) |
 
+| D-027 | r32 | Main 2-col structure parity (REF-08) | sidebar 311 px, header pill 131×44 px `#171717`, bubble max 620 px, composer `#292929` 50 px, footer pill+round button | sidebar 300 px, header title left + status pill, bubble 602 px, composer `#202020`, 3 footer links | fixed — round-34 (311 px sidebar, centered 42 px pill, 618 px bubble, composer rgb 41, footer pill + round button) |
+
 ## Judge numbers discarded this cycle
 
 The blind judge (codex/gpt-6-luna) reported raw pixels from a 2× reference against a

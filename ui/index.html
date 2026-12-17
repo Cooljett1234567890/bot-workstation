@@ -14,6 +14,7 @@
   <!-- ── bot rail ───────────────────────────────────────────── -->
   <aside id="sidebar">
     <div class="side-head">
+      <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
       <button class="icon-btn" id="btn-focus-search" title="Search bots (Ctrl+K)">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" width="14" height="14">
           <circle cx="7" cy="7" r="4.3"/><path d="M10.4 10.4 14 14" stroke-linecap="round"/>
@@ -29,11 +30,23 @@
     <div class="side-search-wrap"><input id="bot-search" type="text" placeholder="Search bots" autocomplete="off" /></div>
     <div id="bot-list" class="bot-list"></div>
     <div class="side-foot">
-      <button class="side-link" data-open="plugins">Plugins</button>
-      <button class="side-link" data-open="settings">Settings</button>
-      <button class="side-link" data-open="groups">Groups</button>
+      <button class="foot-label" id="foot-label">Workspace
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" width="13" height="13"><path d="M3 13h10M10.8 3.2l2 2-7 7H3.8v-2l7-7Z" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="foot-main">
+        <div class="account-row" id="account-row"></div>
+        <button class="foot-pill" id="foot-menu-btn">Plugins</button>
+        <button class="foot-round" id="foot-add-btn" title="Add bot">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 13V3M3.6 7.4 8 3l4.4 4.4"/></svg>
+        </button>
+      </div>
+      <div class="foot-pop" id="foot-pop" hidden>
+        <button class="side-link" data-open="plugins">Plugins</button>
+        <button class="side-link" data-open="settings">Settings</button>
+        <button class="side-link" data-open="groups">Groups</button>
+        <div class="account-name" id="account-name"></div>
+      </div>
       <div class="ram" id="ram">—</div>
-      <div class="account-row" id="account-row"></div>
     </div>
   </aside>
 
@@ -47,11 +60,14 @@
           <div id="head-sub" class="muted"></div>
         </div>
       </div>
+      <div class="head-pill" id="head-pill"></div>
       <div class="head-actions">
         <span id="status-pill" class="pill">idle</span>
         <button class="icon-btn" id="btn-stop" title="Stop">■</button>
         <button class="icon-btn" id="btn-edit" title="Edit bot">⋯</button>
-        <button class="icon-btn" id="btn-panel" title="Toggle panel">▤</button>
+        <button class="icon-btn" id="btn-panel" title="Toggle panel">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M8 10V2.5M5 5.2 8 2.2l3 3M3.2 9.4v3a1.4 1.4 0 0 0 1.4 1.4h6.8a1.4 1.4 0 0 0 1.4-1.4v-3"/></svg>
+        </button>
       </div>
     </header>
 
@@ -69,6 +85,9 @@
       <div id="composer" class="composer">
         <button class="round-btn" id="btn-attach" title="Attach a file">+</button>
         <textarea id="input" rows="1" placeholder="Message the bot…"></textarea>
+        <button class="round-btn" id="btn-mic" title="Voice">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="5.6" y="2.2" width="4.8" height="7.6" rx="2.4"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2"/></svg>
+        </button>
         <button class="round-btn primary" id="btn-send" title="Send">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 13V3M3.6 7.4 8 3l4.4 4.4"/></svg>
         </button>
