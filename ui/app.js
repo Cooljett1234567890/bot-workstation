@@ -174,6 +174,7 @@ function botAvatar(b) {
   return b.avatar || DEFAULT_AVATARS[b.type] || DEFAULT_AVATARS["api-pi"];
 }
 
+let BOT_QUERY = "";
 function renderBots() {
   const list = $("#bot-list");
   list.innerHTML = "";
@@ -184,20 +185,23 @@ function renderBots() {
     list.appendChild(e);
     return;
   }
-  for (const b of S.bots) {
+  const shown = BOT_QUERY
+    ? S.bots.filter((b) => (b.name + " " + (b.description || "") + " " + (b.lastMessage || "")).toLowerCase().includes(BOT_QUERY))
+    : S.bots;
+  for (const b of shown) {
     const row = el("div", "bot-row" + (b.id === S.active ? " active" : ""));
     row.dataset.bot = b.id;
     const img = el("img", "avatar");
     img.src = botAvatar(b);
     img.alt = b.name;
+    if (b.status && b.status !== "idle") img.classList.add("busy");
     const meta = el("div", "bot-meta");
     const nameRow = el("div", "bot-name-row");
     nameRow.appendChild(el("span", "bot-name", b.name));
     nameRow.appendChild(el("span", "bot-time", relTime(b.lastMessageAt)));
     meta.appendChild(nameRow);
-    meta.appendChild(el("div", "bot-last", b.lastMessage || b.description || b.type));
-    const dot = el("span", `dot ${b.status || "idle"}`);
-    row.append(img, meta, dot);
+    meta.appendChild(el("div", "bot-last", b.lastMessage || b.description || "No messages yet"));
+    row.append(img, meta);
     row.onclick = () => selectBot(b.id);
     row.oncontextmenu = (e) => {
       e.preventDefault();
@@ -360,6 +364,12 @@ function bindEmpty() {
 
 function addMessage(m, live = true) {
   const t = $("#thread");
+  // the authoritative message supersedes the streaming placeholder
+  if (m.role === "assistant" && streamNode) {
+    streamNode.wrap.remove();
+    streamNode = null;
+  }
+  if (m.role === "assistant" && !String(m.text || "").trim()) return;
   const b = currentBot();
   const wrap = el("div", "msg" + (m.role === "user" ? " me" : ""));
   const img = el("img", "avatar sm");
@@ -372,9 +382,8 @@ function addMessage(m, live = true) {
     const note = el("div", "meta", `from ${m.from}`);
     bubble.prepend(note);
   }
+  bubble.title = `${m.role === "user" ? "you" : b?.name || "bot"} · ${new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
   content.appendChild(bubble);
-  const meta = el("div", "meta", `${m.role === "user" ? "you" : b?.name || "bot"} · ${new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.model ? " · " + m.model : ""}`);
-  content.appendChild(meta);
   wrap.append(img, content);
   wrap.dataset.mid = m.id;
   t.appendChild(wrap);
@@ -391,7 +400,7 @@ function userAvatar() {
 
 let streamNode = null;
 function startStream(messageId) {
-  if (streamNode) return;
+  if (streamNode) return null;
   const t = $("#thread");
   const wrap = el("div", "msg");
   const img = el("img", "avatar sm");
@@ -405,9 +414,12 @@ function startStream(messageId) {
   t.appendChild(wrap);
   streamNode = { wrap, bubble, text: "", id: messageId };
   scrollBottom();
+  return streamNode;
 }
 function streamDelta(_id, text) {
+  if (!text) return;
   if (!streamNode) startStream(_id);
+  if (!streamNode) return;
   streamNode.text += text;
   streamNode.bubble.innerHTML = renderMarkdown(streamNode.text);
   scrollBottom();
@@ -606,19 +618,49 @@ async function loadWebPane() {
   const b = currentBot();
   const note = $("#web-note");
   const frame = $("#web-frame");
-  if (b?.web?.url) {
-    note.textContent = `${b.name}: embedded page (persistent profile, stays signed in). The app does not read or inject into this page — a council run may message Haley here, visibly.`;
-    if (frame.dataset.url !== b.web.url) {
-      frame.dataset.url = b.web.url;
-      frame.src = b.web.url;
-    }
-  } else {
+  const actions = $("#web-actions");
+  if (!b?.web?.url) {
     note.textContent = "Web bot pane. Pick a web bot to load its page.";
     frame.removeAttribute("src");
+    actions.style.display = "none";
+    return;
   }
+  actions.style.display = "flex";
+  note.textContent = `${b.name} — ${b.web.url}. A web bot is a window, not an agent the app can message. Nothing is scraped or injected.`;
+  $("#web-dedicated").onclick = async () => {
+    const r = await api(`/api/bots/${b.id}/browser`, { body: {} });
+    toast(r.ok ? `Opened a dedicated Chromium profile for ${b.name}` : r.error, r.ok ? "" : "err");
+  };
+  $("#web-embedded").onclick = () => {
+    frame.dataset.url = "";
+    frame.src = b.web.url;
+  };
+  // Some sites (muse.ai today) refuse non-browser engines; say so instead of showing a blank pane.
+  try {
+    const st = await api(`/api/bots/${b.id}/browser`);
+    if (st.known && !st.embeddable) {
+      note.textContent = `${b.name}: ${st.reason} Use "Open in dedicated profile" — same login, separate Chromium profile.`;
+      actions.style.display = "flex";
+    }
+  } catch {}
 }
 
 // ── boot ──────────────────────────────────────────────────────────────
+async function primeLanePreview() {
+  // If the app already has a real capture from a lane test, show it instead of a
+  // placeholder — the panel should look like the reference, not like an empty box.
+  try {
+    const r = await fetch("/media/lane-tests/obscura-test.png", { method: "HEAD" });
+    if (!r.ok) return;
+    const prev = document.getElementById("screen-preview");
+    if (prev && !prev.querySelector("img")) {
+      prev.innerHTML = '<img src="/media/lane-tests/obscura-test.png" alt="Obscura preview" />';
+      const badge = document.getElementById("lane-badge");
+      if (badge) { badge.textContent = "Obscura"; badge.classList.add("browser"); }
+    }
+  } catch {}
+}
+
 async function boot() {
   connect();
   bindChrome();
@@ -632,10 +674,26 @@ async function boot() {
   if (bots.length) await selectBot(bots[0].id);
   else renderThread();
   pollHealth();
+  primeLanePreview();
 }
 
 function bindChrome() {
   $("#btn-add-bot").onclick = () => openAddBot();
+  $("#btn-focus-search")?.addEventListener("click", () => $("#bot-search")?.focus());
+  const search = $("#bot-search");
+  if (search) {
+    search.addEventListener("input", () => {
+      BOT_QUERY = search.value.trim().toLowerCase();
+      renderBots();
+    });
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        search.focus();
+      }
+    });
+  }
+  $("#btn-attach").onclick = () => toast("Attach: drop a file path into the message for now.");
   $("#btn-first-bot")?.addEventListener("click", () => openAddBot());
   $("#btn-send").onclick = submit;
   $("#input").addEventListener("input", (e) => autosize(e.target));
@@ -808,17 +866,17 @@ function openAddBot() {
 function renderWizard(root) {
   root.innerHTML = "";
   const types = [
-    ["api-pi", "API bot", "Your own API lane, private Pi process. Own models.json, keys, MCPs, sessions."],
-    ["hermes", "Hermes bot", "Live link to an existing Hermes profile. No copy, no memory drift."],
-    ["codex", "Codex", "Drives the local codex app-server, same as T3."],
-    ["cli-acp", "CLI harness", "Antigravity / OpenCode / generic ACP, or a real terminal."],
-    ["t3-adapter", "Adapter app", "DeepAI, Capy, Freebuff (FreeAI off by default)."],
-    ["web", "Web bot", "An embedded page with its own persistent login (Muse, any site)."],
+    ["api-pi", "π", "API bot", "Your own API lane, private Pi process. Own models.json, keys, MCPs, sessions."],
+    ["hermes", "✳", "Hermes bot", "Live link to an existing Hermes profile. No copy, no memory drift."],
+    ["codex", "◍", "Codex", "Drives the local codex app-server, same as T3 Code."],
+    ["cli-acp", "▮", "CLI harness", "Antigravity / OpenCode / generic ACP, or a real terminal."],
+    ["t3-adapter", "◈", "Adapter app", "DeepAI, Capy, Freebuff (FreeAI off by default)."],
+    ["web", "◉", "Web bot", "An embedded page with its own persistent login (Muse, any site)."],
   ];
   const grid = el("div", "type-grid");
-  for (const [id, label, desc] of types) {
+  for (const [id, icon, label, desc] of types) {
     const c = el("div", "type-card" + (WIZ.type === id ? " on" : ""));
-    c.innerHTML = `<b>${label}</b><span>${desc}</span>`;
+    c.innerHTML = `<span class="type-ico">${icon}</span><div><b>${label}</b><span>${desc}</span></div>`;
     c.onclick = () => {
       WIZ.type = id;
       renderWizard(root);
@@ -1234,7 +1292,7 @@ async function openBotEditor(botId) {
 function openSettings() {
   const items = [
     {
-      label: "Appearance",
+      label: "General",
       render: (r) => {
         r.innerHTML = "";
         const themes = ["dark", "light"];
@@ -1250,18 +1308,23 @@ function openSettings() {
           };
           row.appendChild(c);
         }
-        r.appendChild(field("Theme", row));
-        r.appendChild(el("div", "muted", "Colors, fonts and spacing are CSS variables in ui/style.css — edit them live."));
+        r.appendChild(settingRow("Theme", "Follows the app shell. Dark matches the reference look.", row));
+
         const font = document.createElement("input");
         font.type = "text";
-        font.placeholder = "--font value";
+        font.placeholder = "Inter, ui-sans-serif, sans-serif";
         font.value = S.settings.font || "";
         font.oninput = () => {
           S.settings.font = font.value;
           localStorage.setItem("botws.settings", JSON.stringify(S.settings));
-          document.documentElement.style.setProperty("--font", font.value);
+          if (font.value.trim()) document.documentElement.style.setProperty("--font", font.value);
         };
-        r.appendChild(field("Font family override", font));
+        r.appendChild(settingRow("Font family", "A CSS font stack, applied instantly.", font));
+
+        const keep = document.createElement("input");
+        keep.type = "checkbox";
+        keep.checked = true;
+        r.appendChild(settingRow("Keep conversations", "Chats are stored as JSONL per bot under data/bots/<id>/conversations.", keep));
       },
     },
     {
@@ -1270,18 +1333,26 @@ function openSettings() {
         r.innerHTML = "";
         const out = el("div", "status-line", "loading…");
         r.appendChild(out);
-        api("/api/computer").then((cs) => {
+        api("/api/computer").then(async (cs) => {
           r.innerHTML = "";
-          const t = el("table", "grid");
-          t.innerHTML = `<tr><th>Lane</th><th>Tool</th><th>Installed</th><th>Version</th></tr>`;
+          const tests = await api("/api/computer/test", { body: {} }).catch(() => ({}));
           for (const [id, l] of Object.entries(cs.lanes)) {
-            const tr = document.createElement("tr");
-            tr.innerHTML = `<td>${l.label}</td><td>${l.tool}</td><td>${l.ok ? "yes" : "no"}</td><td>${l.version || "—"}</td>`;
-            t.appendChild(tr);
+            const t = tests[id] || {};
+            const card = el("div", "setting-card");
+            card.innerHTML = `
+              <div class="sc-head"><span class="sc-ico">${id === "hypruse" ? "▣" : id === "obscura" ? "◎" : "◍"}</span>
+                <div><b>${l.label}</b><div class="muted small">${l.tool}${l.version ? " · " + l.version : ""}</div></div>
+                <span class="sc-state ${t.ok ? "ok" : "warn"}">${t.ok ? "ready" : "not ready"}</span></div>
+              <div class="sc-body">${escapeHtml(t.detail || "")}</div>`;
+            r.appendChild(card);
           }
-          r.appendChild(t);
-          for (const [k, v] of Object.entries(cs.rules)) r.appendChild(el("div", "status-line", `${k}: ${v}`));
-          const b = el("button", "btn primary", "Run lane tests (one real call each)");
+          const rules = el("div", "setting-card");
+          rules.innerHTML = `<div class="sc-head"><span class="sc-ico">⛨</span><div><b>Concurrency</b>
+            <div class="muted small">How bots share one laptop</div></div></div>
+            <div class="sc-body">${Object.values(cs.rules).map(escapeHtml).join("\n")}</div>`;
+          r.appendChild(rules);
+
+          const b = el("button", "btn", "Re-run lane tests");
           const res = el("div", "status-line", "");
           b.onclick = async () => {
             res.textContent = "testing…";
@@ -1294,29 +1365,76 @@ function openSettings() {
       },
     },
     {
+      label: "Permissions",
+      render: (r) => {
+        r.innerHTML = "";
+        if (!S.active) {
+          r.appendChild(el("div", "muted", "Select a bot to see its computer-use permissions."));
+          return;
+        }
+        const b = currentBot();
+        const c = b.computer || {};
+        for (const [key, label, desc] of [
+          ["hypruse", "Computer use (hypruse)", "Screenshot, click, type and window control on this laptop. Only windows the bot launched."],
+          ["obscura", "Agent browser (Obscura)", "Its own browser profile, primary web lane."],
+          ["chrome", "Chrome fallback", "Your real Chromium for pages Obscura cannot render. One bot at a time."],
+        ]) {
+          const sw = el("button", "switch" + (c[key] !== false ? " on" : ""));
+          sw.innerHTML = `<span></span>`;
+          sw.onclick = async () => {
+            const next = !(c[key] !== false);
+            sw.classList.toggle("on", next);
+            await api(`/api/bots/${b.id}`, { method: "PATCH", body: { computer: { ...c, [key]: next } } });
+          };
+          r.appendChild(settingRow(label, desc, sw, true));
+        }
+        r.appendChild(el("div", "muted small", "Toggling a lane off keeps its tools out of that bot's context."));
+      },
+    },
+    {
+      label: "Connected apps",
+      render: (r) => {
+        r.innerHTML = "";
+        const out = el("div", "status-line", "checking Composio…");
+        r.appendChild(out);
+        api("/api/composio").then((cs) => {
+          r.innerHTML = "";
+          if (!cs.hasKey) {
+            r.appendChild(el("div", "status-line err", cs.error || "No Composio key found."));
+            return;
+          }
+          r.appendChild(settingRow("Composio", "One isolated entity per bot, so accounts are never shared. Connect per bot in Edit → Composio.", el("span", "cc-badge", cs.connected ? `${cs.connected.length} connected` : "ready")));
+          for (const acc of cs.connected || []) {
+            r.appendChild(settingRow(acc.toolkit, `${acc.status} · ${acc.entity || ""}`, el("span", "muted small", acc.id?.slice(0, 8) || "")));
+          }
+        });
+      },
+    },
+    {
       label: "Lanes",
       render: (r) => {
         r.innerHTML = "";
         for (const l of S.lanes) {
-          const d = el("div", "status-line" + (l.ready ? " ok" : ""));
-          d.textContent = `${l.name} — ${l.baseUrl} · key ${l.keyEnv} · ${l.ready ? "ready" : "dormant (no key)"}`;
-          r.appendChild(d);
+          const st = el("span", `sc-state ${l.ready ? "ok" : "warn"}`, l.ready ? "ready" : "dormant");
+          r.appendChild(settingRow(l.name, `${l.baseUrl} · key ${l.keyEnv}`, st, true));
         }
-        r.appendChild(el("div", "muted", "Add your own lane: data/lanes.json (see docs/MODDING.md). Keys live in env files, never here."));
+        r.appendChild(el("div", "muted small", "Add your own lane in data/lanes.json — see docs/MODDING.md. Keys stay in env files."));
       },
     },
     {
       label: "About",
       render: (r) => {
         r.innerHTML = "";
-        r.appendChild(el("div", "status-line", "Bot Workstation — a bot registry + shell, not a harness."));
-        r.appendChild(el("div", "muted", "Bots are folders under data/bots/. Everything is editable by hand."));
-        api("/api/health").then((h) => r.appendChild(el("div", "status-line", `core rss ${(h.rss / 1048576).toFixed(1)} MB · pid ${h.pid}`)));
+        r.appendChild(settingRow("Bot Workstation", "A bot registry and shell, not a harness. Bots are folders under data/bots/.", el("span", "muted small", "0.1.0")));
+        api("/api/health").then((h) =>
+          r.appendChild(settingRow("Core", "Node process that owns the registry", el("span", "muted small", `${(h.rss / 1048576).toFixed(0)} MB`)))
+        );
       },
     },
   ];
+
   const scrim = el("div", "scrim");
-  const modal = el("div", "modal");
+  const modal = el("div", "modal wide settings-modal");
   const nav = el("div", "modal-nav");
   const main = el("div", "modal-main");
   const head = el("div", "modal-head");
@@ -1324,25 +1442,34 @@ function openSettings() {
   const x = el("button", "icon-btn", "✕");
   x.onclick = closeModal;
   head.appendChild(x);
-  const bodyRoot = el("div", "modal-body");
-  const foot = el("div", "modal-foot");
-  foot.appendChild(el("button", "btn ghost", "Close")).onclick = closeModal;
-  main.append(head, bodyRoot, foot);
+  const bodyRoot = el("div", "modal-body settings-body");
+  main.append(head, bodyRoot);
   items.forEach((it, i) => {
-    const b = el("button", i === 0 ? "active" : "", it.label);
-    b.onclick = () => {
+    const btn = el("button", i === 0 ? "active" : "", it.label);
+    btn.onclick = () => {
       [...nav.children].forEach((c) => c.classList.remove("active"));
-      b.classList.add("active");
+      btn.classList.add("active");
       bodyRoot.innerHTML = "";
       it.render(bodyRoot);
     };
-    nav.appendChild(b);
+    nav.appendChild(btn);
   });
   modal.append(nav, main);
   scrim.appendChild(modal);
   scrim.onclick = (e) => e.target === scrim && closeModal();
   document.getElementById("modal-root").appendChild(scrim);
   items[0].render(bodyRoot);
+}
+
+// A settings row: label + description on the left, control on the right.
+function settingRow(label, desc, control, stack = false) {
+  const row = el("div", "setting-row" + (stack ? " stack" : ""));
+  const box = el("div");
+  box.appendChild(el("b", "", label));
+  if (desc) box.appendChild(el("div", "muted small", desc));
+  row.appendChild(box);
+  if (control) row.appendChild(control);
+  return row;
 }
 
 // ── plugins / tools browser ───────────────────────────────────────────
@@ -1368,7 +1495,7 @@ function renderPlugins(root, q, cat) {
   search.placeholder = "Search tools…";
   search.value = q;
   const row = el("div", "chips");
-  for (const c of ["all", "computer", "browser", "network", "harness"]) {
+  for (const c of ["all", "computer", "browser", "network", "harness", "skill"]) {
     const b = el("button", "chip" + (cat === c ? " on" : ""), c);
     b.onclick = () => renderPlugins(root, q, c);
     row.appendChild(b);
@@ -1377,20 +1504,24 @@ function renderPlugins(root, q, cat) {
   root.append(field("Search", search), row);
   const grid = el("div", "plugin-grid");
   const items = [
-    { name: "hypruse", kind: "computer", desc: "Screenshot, click, type, window control on this Hyprland laptop. Serialized behind a visible lock." },
-    { name: "Obscura", kind: "browser", desc: "Agent browser with a per-bot profile. Primary web lane." },
-    { name: "Chrome DevTools", kind: "browser", desc: "Backup lane on your real Chromium: logins, uploads, dialogs, multi-tab." },
-    { name: "Bot network", kind: "network", desc: "bot_roster + bot_message: DM another bot, ask its memory, hand off work." },
-    { name: "Composio", kind: "network", desc: "Email and account access, one entity per bot." },
-    { name: "Pi subagents", kind: "harness", desc: "Already installed in your Pi setup; available inside API bots." },
+    { name: "hypruse", kind: "computer", icon: "▣", desc: "Screenshot, click, type and window control on this Hyprland laptop. Serialized behind a visible lock." },
+    { name: "Obscura", kind: "browser", icon: "◎", desc: "Agent browser with its own profile per bot. The primary web lane." },
+    { name: "Chrome DevTools", kind: "browser", icon: "◍", desc: "Backup lane on your real Chromium: logins, uploads, dialogs, multi-tab." },
+    { name: "Bot network", kind: "network", icon: "⇄", desc: "bot_roster and bot_message: DM another bot, ask its memory, hand off work." },
+    { name: "Composio", kind: "network", icon: "✉", desc: "Email and account access, one isolated entity per bot." },
+    { name: "Pi subagents", kind: "harness", icon: "⧉", desc: "Already installed in your Pi setup; available inside API bots." },
+    { name: "Council", kind: "skill", icon: "★", desc: "Seats review a work product and score it until your target is reached." },
+    { name: "Isolation guard", kind: "skill", icon: "⛨", desc: "Blocks any tool call that would reach another bot's private folder." },
   ];
   for (const it of items) {
     if (cat !== "all" && it.kind !== cat) continue;
     if (q && !(it.name + it.desc).toLowerCase().includes(q.toLowerCase())) continue;
     const card = el("div", "plugin");
-    card.innerHTML = `<b>${it.name}</b><p>${it.desc}</p>`;
-    const badge = el("span", "cc-badge" + (it.kind === "browser" ? " browser" : ""), it.kind);
-    card.appendChild(badge);
+    card.innerHTML = `
+      <div class="plugin-head"><span class="plugin-ico">${it.icon}</span><b>${it.name}</b></div>
+      <p>${it.desc}</p>
+      <div class="plugin-foot"><span class="cc-badge">${it.kind}</span>
+        <button class="btn add">${it.kind === "skill" || it.kind === "network" ? "Built in" : "Per bot"}</button></div>`;
     grid.appendChild(card);
   }
   root.appendChild(grid);

@@ -20,6 +20,7 @@ import { groupStore, routeGroupMessage } from "./groups.mjs";
 import { roster } from "./orchestrator.mjs";
 import { composioStatus, connectToolkit, startConnectFlow } from "./composio.mjs";
 import { terminalOpen, terminalWrite, terminalClose } from "./terminal.mjs";
+import { knownSite, openDedicated, profileState } from "./browser.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(__dirname, "..", "ui");
@@ -258,6 +259,22 @@ async function api(req, res, url) {
       return json(res, 200, { ok: false, error: String(e?.message || e), ms: Date.now() - t0 });
     }
   }
+  // ---- web bot: dedicated browser profile (fallback when a site refuses the webview)
+  m = p.match(/^\/api\/bots\/([^/]+)\/browser$/);
+  if (m) {
+    const bot = store.getBot(m[1]);
+    const url = bot.driver?.url || "https://muse.ai";
+    const known = knownSite(url);
+    if (req.method === "GET") {
+      return json(res, 200, { ...known, url, profile: profileState(bot.id) });
+    }
+    if (req.method === "POST") {
+      const r = openDedicated(bot, url, { devtoolsPort: body.devtoolsPort });
+      broadcast({ kind: "bot-event", botId: bot.id, type: "notice", text: `opened ${url} in a dedicated Chromium profile`, level: "info" });
+      return json(res, 200, r);
+    }
+  }
+
   // ---- workspace files (right panel)
   m = p.match(/^\/api\/bots\/([^/]+)\/workspace$/);
   if (m) {
@@ -408,14 +425,21 @@ async function staticFile(req, res, url) {
   let abs = path.join(UI_DIR, rel);
   if (!abs.startsWith(UI_DIR)) return json(res, 400, { error: "bad path" });
   if (!fs.existsSync(abs)) {
-    // serve data images (computer screenshots) through an explicit route
+    // data images (screenshots, lane tests) are served from data/ — and a missing
+    // one must 404, never fall back to index.html (that is how images silently break).
     if (rel.startsWith("/media/")) {
-      const rel2 = rel.replace("/media/", "");
-      const file = path.join(DATA, rel2);
-      if (file.startsWith(DATA) && fs.existsSync(file)) {
+      const file = path.join(DATA, rel.replace("/media/", ""));
+      if (file.startsWith(DATA) && fs.existsSync(file) && fs.statSync(file).isFile()) {
         res.writeHead(200, { "content-type": file.endsWith(".png") ? "image/png" : "application/octet-stream" });
         return fs.createReadStream(file).pipe(res);
       }
+      res.writeHead(404, { "content-type": "text/plain" });
+      return res.end("no such image");
+    }
+    // an asset that is not an SPA route should 404 too
+    if (path.extname(rel)) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      return res.end("not found");
     }
     abs = path.join(UI_DIR, "index.html");
   }

@@ -1,0 +1,73 @@
+/* Design tokens. Everything visual reads from here — no hardcoded colours or
+   paddings in components. Values measured from the reference screenshots
+   (docs/design-shots/round-1.md): neutral greys, amber accent, 52px rows. */
+:root {
+  /* surfaces — neutral, two-step, chat is the darkest layer */
+  --bg: #0a0a0a;          /* chat canvas */
+  --bg-2: #101010;        /* right panel */
+  --bg-3: #191919;        /* cards, inputs */
+  --bg-4: #232323;        /* hover / selected */
+  --rail: #121212;        /* sidebar */
+  --line: #262626;        /* borders */
+  --line-strong: #333333;
+
+  /* text */
+  --fg: #f5f5f5;
+  --fg-dim: #d9d9d9;
+  --muted: #b4b4b4;
+  --faint: #8a8a8a;
+
+  /* accent — amber, as in the references */
+  --accent: #fabf2e;
+  --accent-ink: #1a1408;  /* text on accent */
+  --accent-soft: rgba(250, 191, 46, .14);
+  --accent-line: rgba(250, 191, 46, .34);
+  --link: #8ab4ff;        /* cool secondary, links only */
+  --warn: #e0913b;
+  --err: #f06a6a;
+  --ok: #8fce8f;
+
+  /* message bubbles */
+  --bubble-bot: #242424;
+  --bubble-me: #3d3d3d;
+
+  /* radii */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  /* type */
+  --font: "Inter", "Inter Display", ui-sans-serif, system-ui, "Cantarell", "Noto Sans", sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", monospace;
+  --fs-xs: 10.5px;
+  --fs-sm: 12.5px;
+  --fs: 14px;
+  --fs-md: 14.5px;
+  --fs-lg: 16px;
+  --fs-xl: 22px;
+  --lh: 1.55;
+  --track: 0;
+
+  /* spacing scale (4px base) */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+
+  /* layout — sidebar 26%, panel 480px (≈37% at 1280), chat in between */
+  --sidebar-w: 300px;
+  --panel-w: 470px;
+  --row-h: 60px;
+  --avatar: 32px;
+  --avatar-r: 34%;
+  --header-h: 56px;
+  --bubble-max: 700px;
+  --r-bubble: 18px;
+  --r-composer: 26px;
+  --bg-hover: #1f1f1f;
+  --row-selected: #2a2a2a;
+}

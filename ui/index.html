@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Bot Workstation</title>
+<link rel="stylesheet" href="/tokens.css" />
 <link rel="stylesheet" href="/style.css" />
 <link rel="stylesheet" href="/vendor/xterm.css" />
 <script src="/vendor/xterm.js"></script>
@@ -13,12 +14,18 @@
   <!-- ── bot rail ───────────────────────────────────────────── -->
   <aside id="sidebar">
     <div class="side-head">
-      <div class="brand">
-        <span class="brand-mark"></span>
-        <span class="brand-name">Bots</span>
-      </div>
-      <button id="btn-add-bot" class="icon-btn" title="Add bot">+</button>
+      <button class="icon-btn" id="btn-focus-search" title="Search bots (Ctrl+K)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" width="14" height="14">
+          <circle cx="7" cy="7" r="4.3"/><path d="M10.4 10.4 14 14" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button id="btn-add-bot" class="icon-btn" title="Add bot">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14" stroke-linecap="round">
+          <path d="M8 3.2v9.6M3.2 8h9.6"/>
+        </svg>
+      </button>
     </div>
+    <div class="side-search-wrap"><input id="bot-search" type="text" placeholder="Search bots" autocomplete="off" /></div>
     <div id="bot-list" class="bot-list"></div>
     <div class="side-foot">
       <button class="side-link" data-open="plugins">Plugins</button>
@@ -58,8 +65,11 @@
     <div id="composer-wrap">
       <div id="queue" class="queue"></div>
       <div id="composer" class="composer">
-        <textarea id="input" rows="1" placeholder="Message the bot…  (Enter to send, Shift+Enter for newline)"></textarea>
-        <button id="btn-send" class="btn primary">Send</button>
+        <button class="round-btn" id="btn-attach" title="Attach a file">+</button>
+        <textarea id="input" rows="1" placeholder="Message the bot…"></textarea>
+        <button class="round-btn primary" id="btn-send" title="Send">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 13V3M3.6 7.4 8 3l4.4 4.4"/></svg>
+        </button>
       </div>
       <div class="composer-foot muted">
         <span id="model-line">—</span>
@@ -81,8 +91,18 @@
         <div class="lane-badge" id="lane-badge">Computer</div>
         <div class="screen-preview" id="screen-preview">
           <div class="screen-empty">
-            <span>No activity yet</span>
-            <small class="muted">Screenshots, browser frames and computer cards appear here.</small>
+            <div class="se-mark" aria-hidden="true">
+              <svg viewBox="0 0 64 40" width="86" height="54" fill="none">
+                <rect x="1.5" y="1.5" width="61" height="37" rx="6" stroke="#3a3a3a" stroke-width="2"/>
+                <path d="M1.5 10.5h61" stroke="#3a3a3a" stroke-width="2"/>
+                <circle cx="7.5" cy="6" r="1.6" fill="#4a4a4a"/><circle cx="12.5" cy="6" r="1.6" fill="#4a4a4a"/>
+                <rect x="9" y="16" width="20" height="3.5" rx="1.75" fill="#333"/>
+                <rect x="9" y="24" width="34" height="3.5" rx="1.75" fill="#2b2b2b"/>
+                <rect x="9" y="31" width="26" height="3.5" rx="1.75" fill="#262626"/>
+              </svg>
+            </div>
+            <span>Nothing on screen yet</span>
+            <small class="muted">Ask a bot to open an app or a page and its screen shows up here.</small>
           </div>
         </div>
         <div class="routines">
@@ -98,7 +118,11 @@
         <div id="term" class="term"></div>
       </div>
       <div class="panel-pane" id="pane-browser">
-        <div class="web-note muted" id="web-note">Web bot pane. For Muse, log in here once — the session is kept.</div>
+        <div class="web-note muted" id="web-note">Web bot pane.</div>
+        <div class="web-actions" id="web-actions" style="display:none;gap:8px">
+          <button class="btn" id="web-embedded">Try embedded</button>
+          <button class="btn primary" id="web-dedicated">Open in dedicated profile</button>
+        </div>
         <div class="web-frame-wrap"><iframe id="web-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe></div>
       </div>
     </div>
