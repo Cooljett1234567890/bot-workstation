@@ -317,6 +317,11 @@ function confirmDelete(b) {
 }
 
 // ── chat head ─────────────────────────────────────────────────────────
+function laneName(id) {
+  const l = S.lanes.find((x) => x.id === id);
+  return l ? l.name : id;
+}
+
 const TYPE_LABEL = {
   "api-pi": "API lane",
   hermes: "Hermes profile",
@@ -344,8 +349,10 @@ function renderHead() {
   }
   img.src = botAvatar(b);
   $("#head-name").textContent = b.name;
-  const shortModel = (b.model || "").split("/").slice(-1)[0].replace(/-\d{4}-free$/, "");
-  $("#head-sub").textContent = [TYPE_LABEL[b.type] || b.type, shortModel].filter(Boolean).join(" · ");
+  const lane = (b.model || "").split("/")[0] || "";
+  $("#head-sub").textContent = [TYPE_LABEL[b.type] || b.type, lane ? laneName(lane) : ""]
+    .filter(Boolean).join(" · ");
+  $("#head-sub").title = b.model || "";
   const pill = $("#status-pill");
   pill.textContent = b.status || "idle";
   pill.className = `pill ${b.status || ""}`;
@@ -743,6 +750,16 @@ async function boot() {
   else renderThread();
   pollHealth();
   primeLanePreview();
+  renderAccountRow();
+}
+
+function renderAccountRow() {
+  const row = document.getElementById("account-row");
+  if (!row) return;
+  const who = S.settings.account || "You";
+  row.innerHTML = "";
+  const av = el("span", "acct-av", who.slice(0, 1).toUpperCase());
+  row.append(av, el("span", "acct-name", who));
 }
 
 function bindChrome() {

@@ -1,0 +1,25 @@
+{
+  "judge": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "role": "optional second opinion, never a gate",
+    "reason": "Luna is a vision-capable lane already logged in via ChatGPT free. It is used ONLY as a blind cross-check on numbers; it never decides a round, never supplies a score I have not personally verified, and its numbers are discarded when they disagree with tools/measure.py on the same image.",
+    "not_a_gate": true
+  },
+  "protocol": {
+    "normalise": "Both images are resized to the same LOGICAL width (1280) before handing to a judge, so no DPR arithmetic is available to get wrong.",
+    "pair_like_with_like": [
+      "2-column reference (REF-08, 2 cols) <-> a 2-column render",
+      "3-panel reference (REF-01) <-> a 3-panel render",
+      "wizard reference (REF-11) <-> wizard render",
+      "settings reference (REF-12) <-> settings render"
+    ],
+    "never_pair": "Never compare a state the reference does not show; never score proportions across different column counts.",
+    "conflict_rule": "If a judge number disagrees with tools/measure.py for the same image, the measured number wins and the judge line is recorded as discarded in the round write-up.",
+    "my_own_read": "I must look at both images myself. No design score is claimed without that, and no score above the previous round unless the open-ledger count strictly decreased with cited proof."
+  },
+  "scoring": {
+    "previous_round": null,
+    "note": "No design score is published until the open ledger count strictly decreases with a cited round-N.png per closed ID."
+  }
+}
