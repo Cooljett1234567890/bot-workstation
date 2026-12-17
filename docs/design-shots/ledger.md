@@ -79,3 +79,98 @@ measured cap-height (12.0 px vs 11.50 px) rather than carried as "intentional".
 | D-023 block width | round-23 block 301 px of 508 px column = 59.3 % (ref 64.2 %, content-limited) |
 | D-024 alignment | round-23 both roles left-edge 3.9 % |
 | D-026 avatar legibility | round-23 legible multi-stroke marks |
+
+---
+
+# Reference-source values (rakazo, Apache-2.0)
+
+Measured targets taken from `refs/rakazo` (gitignored, never vendored). Every row
+cites `src:` — the file the number comes from. Per the brief, **screenshot
+measurements still win** where the two disagree; conflicts are listed below the table.
+
+## Colour (dark theme)
+
+| Token | Value | src |
+|---|---|---|
+| background | `#0a0a0a` | `packages/ui-tokens/src/tokens.css:6` |
+| foreground | `#f5f5f5` | `tokens.css:8` |
+| card / popover / muted | `#232323` | `tokens.css:9,12,21` |
+| dialog | `#161616` | `tokens.css:7` |
+| **chat-user** | `#3e3e3e` | `tokens.css:19` |
+| muted-foreground | `#f5f5f5a8` (66 %) | `tokens.css:22` |
+| faint-foreground | `#f5f5f58a` (54 %) | `tokens.css:23` |
+| border | `#f5f5f51a` (10 %) | `tokens.css:29` |
+| input | `#f5f5f538` (22 %) | `tokens.css:30` |
+| ring | `#1884fc` | `tokens.css:31` |
+| sidebar | `#0a0a0a` (same as bg) | `tokens.css:32` |
+| sidebar-border | `#f5f5f50f` (6 %) | `tokens.css:34` |
+| sidebar-accent | `#f5f5f514` (8 %) | `tokens.css:35` |
+| link / status-working / unread | `#4d9bff` | `tokens.css:37,40,41` |
+| destructive | `#ff6463` on fill `#cf2b35` | `tokens.css:26,27` |
+| success / warning | `#00ba69` / `#e28600` | `tokens.css:38,39` |
+| scrollbar / hover | `#f5f5f538` / `#f5f5f580` | `tokens.css:45,46` |
+
+## Geometry
+
+| Token | Value | src |
+|---|---|---|
+| `--radius` base | `0.75rem` = 12 px | `tokens.css:57` |
+| radius-sm/md/lg/xl/2xl | −4 / −2 / +0 / +4 / +8 ⇒ 8 / 10 / 12 / 16 / 20 px | `packages/ui-web/src/styles.css:89-93` |
+| control heights | xs 24 · sm 28 · default 32 · lg 36 · xl 48 px | `packages/ui-web/src/lib/control-size.ts:8-13` |
+| square controls | 24 / 28 / 32 / 36 px | `control-size.ts:16-20` |
+| bubble radius | `rounded-2xl` = 20 px | `apps/web/src/pages/shell/chat/message-view.tsx:361` |
+| bubble padding | `px-4 py-2.5` = 16 / 10 px | `message-view.tsx:361` |
+| bubble type | `text-body-lg` = 15 px / 22 | `message-view.tsx:361`, `styles.css:33` |
+| message gap | `gap-3` = 12 px | `message-view.tsx:217` |
+| sender label | `text-body-sm` 13 px semibold, `mb-1.5` | `message-view.tsx:285` |
+| composer radius | **26 px** collapsed → 18 px expanded → 14 px warning | `apps/web/src/pages/shell/composer/composer.tsx:766,697` |
+| composer text | `text-body-lg` 15 px, `min-h-[24px] max-h-25` | `composer.tsx:936` |
+| chat header | `px-3 pt-2 pb-3` mobile, `px-[22px]` desktop; title `text-body-lg font-medium` | `chat-header.tsx:48,91` |
+| sidebar menu item | `h-8` (32 px) `rounded-md` 10 px `px-2 gap-2 text-body` 14 px | `packages/ui-web/src/components/ui/sidebar.tsx:439,448` |
+| sidebar group label | `h-8 rounded-md px-2 text-label` 12 px, 70 % fg | `sidebar.tsx:367` |
+| context menu panel | `min-w-36` (144 px) `rounded-lg` 12 px `p-1` `shadow-md ring-1 ring-foreground/10` | `context-menu.tsx:45` |
+| context menu item | `rounded-md px-1.5 py-1 text-body` 14 px | `context-menu.tsx:94` |
+| bot context menu width | `w-[264px]`, submenu `min-w-[180px]` | `apps/web/src/pages/shell/chat/bot-context-menu.tsx:82,93,134` |
+| card | `rounded-xl` 16 px, `ring-1 ring-foreground/10`, `--card-spacing: 16px` | `packages/ui-web/src/components/ui/card.tsx:14` |
+| button | `rounded-lg` 12 px, `text-body` 14 px medium, `h-8 px-2.5 gap-1.5` | `button.tsx:8,33` |
+| button small | `h-7 rounded-[min(--radius-md,12px)] text-body-sm px-2.5` | `button.tsx:35` |
+| avatar | SVG "logo avatar", plate = sidebar colour, 1 px border stroke, animated blink/gaze | `packages/ui-web/src/logo-avatar.css:1-50` |
+
+## Type scale (Tailwind default sizes disabled — this is the whole scale)
+
+| Step | size / line-height / tracking | src |
+|---|---|---|
+| caption | 11 / 16 / 0.005em | `styles.css:19-21` |
+| label | 12 / 16 | `styles.css:22-23` |
+| body-sm | 13 / 18 | `styles.css:24-25` |
+| body | 14 / 20 | `styles.css:26-27` |
+| body-lg | 15 / 22 | `styles.css:28-29` |
+| heading3 | 17 / 24 / −0.008em | `styles.css:30-32` |
+| heading2 | 22 / 28 / −0.012em | `styles.css:33-35` |
+| heading1 | 26 / 32 / −0.015em | `styles.css:36-38` |
+| display | 32 / 40 / −0.02em | `styles.css:39-41` |
+| font-sans | `-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif` | `styles.css:12` |
+
+## Conflicts: screenshot (REF-08) vs rakazo — screenshot wins
+
+| Token | REF-08 measured | rakazo | Resolution |
+|---|---|---|---|
+| sidebar background | `#121212` | `#0a0a0a` (same as bg) | **screenshot wins**: keep `#121212` |
+| chat background | `#090909` | `#0a0a0a` | 1 level apart, both fine; keep `#090909` |
+| bot name size | cap-height 11.5 px ⇒ ~16 px font | `text-body` 14 px in sidebar | **screenshot wins**: 16 px |
+| row pitch | 52.0 px | `h-8` = 32 px menu row | **screenshot wins**: 52 px (rakazo's is a nav item, not a bot row) |
+| accent | `#fabf2e` amber | `#f5f5f5` primary / `#4d9bff` ring | **screenshot wins** for accent; adopt rakazo's *ring* blue for focus states |
+
+## Adopted (no conflict, ported as-is)
+
+`--radius` 12 base with the 8/10/12/16/20 ladder · control heights 24/28/32/36/48 ·
+composer 26→18 px · bubble `rounded-2xl px-4 py-2.5 text-body-lg` · message gap 12 ·
+context-menu 12 px radius, `p-1`, 14 px items, `shadow-md` + 1 px ring ·
+sidebar-accent 8 % white · muted-foreground 66 % · border 10 % · the full 9-step type scale.
+
+## OpenBot — spec only, no values
+
+`refs/openbot/resources/agent-import/grok-bot/SKILL.md` documents the agent-export
+format (name, instructions, avatar, skills, routines, memories). Cited as the spec
+source for `AB-` (add-bot / import). **No code copied**; PolyForm Noncommercial — see
+`refs/openbot/README-PROVENANCE.md`.
