@@ -163,7 +163,7 @@ function renderSidebarTitle() {
   box.classList.remove("empty");
   if (S.active) {
     const img = el("span", "side-title-av");
-    img.innerHTML = avatarSvg(b || {}, { size: 56 });
+    img.innerHTML = avatarSvg(b || {}, { size: 50 });
     box.appendChild(img);
     box.appendChild(el("div", "side-title-name", b?.name || ""));
     return;
@@ -190,7 +190,7 @@ function renderBots() {
     const row = el("div", "bot-row" + (b.id === S.active ? " active" : ""));
     row.dataset.bot = b.id;
     const img = el("span", "avatar");
-    img.innerHTML = avatarSvg(b, { size: 30 });
+    img.innerHTML = avatarSvg(b, { size: 34 });
     img.setAttribute("role", "img");
     img.setAttribute("aria-label", b.name);
     if (b.status && b.status !== "idle") img.classList.add("busy");
@@ -212,11 +212,14 @@ function renderBots() {
 
 function relTime(iso) {
   if (!iso) return "";
-  const d = Date.now() - new Date(iso).getTime();
-  if (d < 60e3) return "now";
-  if (d < 3600e3) return `${Math.floor(d / 60e3)}m`;
-  if (d < 86400e3) return `${Math.floor(d / 3600e3)}h`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const t = new Date(iso);
+  const now = new Date();
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(now) - startOfDay(t)) / 86400000);
+  if (days <= 0) return t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return "Yesterday";
+  if (days < 7) return t.toLocaleDateString([], { weekday: "long" });
+  return t.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 function botContextMenu(e, b) {

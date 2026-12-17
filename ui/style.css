@@ -50,10 +50,10 @@ button { font-family: inherit; color: inherit; letter-spacing: inherit; }
 .icon-btn:hover { background: var(--bg-3); color: var(--fg); border-color: var(--line-strong); }
 
 .side-title {
-  display: grid; justify-items: center; gap: 7px;
-  padding: var(--s4) var(--s3) var(--s2);
+  display: grid; justify-items: center; gap: var(--s2);
+  padding: var(--s6) var(--s3) var(--s3);
 }
-.side-title-av { width: 56px; height: 56px; }
+.side-title-av { width: 50px; height: 50px; }
 .side-title-name { font-size: var(--fs-md); font-weight: 600; color: var(--fg); }
 .side-title.empty { display: none; }
 
@@ -72,7 +72,7 @@ button { font-family: inherit; color: inherit; letter-spacing: inherit; }
 .bot-row {
   display: flex; align-items: center; gap: 11px;
   height: var(--row-h); padding: 0 var(--s2);
-  border-radius: 10px; cursor: pointer; position: relative;
+  border-radius: 13px; cursor: pointer; position: relative;
 }
 .bot-row + .bot-row { margin-top: 0; }
 .bot-row:hover { background: var(--bg-3); }
@@ -81,14 +81,16 @@ button { font-family: inherit; color: inherit; letter-spacing: inherit; }
 .bot-name-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
 .bot-name { font-weight: 600; font-size: 16px; letter-spacing: var(--track-tight); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bot-time { font-size: var(--fs-caption); color: var(--faint); flex: 0 0 auto; }
+.bot-name-row .bot-time { opacity: 1; }
 .bot-last {
-  font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--muted);
+  font-size: 14px; line-height: 19px; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px;
 }
 .avatar {
   width: var(--avatar); height: var(--avatar); flex: 0 0 auto;
   display: inline-grid; place-items: center; border-radius: 0;
 }
+.avatar > svg { width: var(--avatar); height: var(--avatar); }
 .avatar > svg, .side-title-av > svg, #head-avatar > svg { display: block; width: 100%; height: 100%; }
 .side-title-av { display: inline-grid; place-items: center; }
 .avatar.sm { width: 24px; height: 24px; }
@@ -148,7 +150,7 @@ button { font-family: inherit; color: inherit; letter-spacing: inherit; }
 .empty p { color: var(--muted); line-height: var(--lh); margin: 0 0 var(--s4); }
 
 /* message blocks — near-full-width, like the reference thread */
-.block { width: fit-content; max-width: 64%; margin-bottom: var(--s3); display: flex; }
+.block { width: fit-content; max-width: 64%; margin-bottom: 5px; display: flex; }
 
 .bubble {
   background: var(--bubble-bot); border: 1px solid transparent;

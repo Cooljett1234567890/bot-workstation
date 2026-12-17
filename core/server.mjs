@@ -345,13 +345,42 @@ async function api(req, res, url) {
   return json(res, 404, { error: "not found" });
 }
 
+// The sidebar needs a last-message preview across restarts, not just for bots that
+// have been used since the core started. Read the newest conversation file from disk
+// when the in-memory index is empty.
+function previewFromDisk(botId) {
+  try {
+    const p = store.botPaths(botId);
+    const dir = p.convos;
+    if (!fs.existsSync(dir)) return null;
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".jsonl"))
+      .map((f) => ({ f, t: fs.statSync(`${dir}/${f}`).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    for (const { f } of files) {
+      const lines = fs.readFileSync(`${dir}/${f}`, "utf8").split("\n").filter(Boolean);
+      for (let i = lines.length - 1; i >= 0; i--) {
+        try {
+          const o = JSON.parse(lines[i]);
+          const text = o.text || o.message?.text;
+          if (o.role === "assistant" && text) return { text: String(text).slice(0, 120), at: o.at || null };
+        } catch {}
+      }
+    }
+  } catch {}
+  return null;
+}
+
 function decorate(bot) {
   const inst = instances.get(bot.id);
-  const profiles = bot.type === "hermes" ? null : null;
+  const mem = (messagesIndex.get(bot.id) || []).slice(-1)[0];
+  const disk = mem ? null : previewFromDisk(bot.id);
   return {
     ...bot,
     status: inst?.status || "idle",
-    lastMessage: (messagesIndex.get(bot.id) || []).slice(-1)[0]?.text?.slice(0, 90) || "",
+    lastMessage: (mem?.text || disk?.text || "").slice(0, 90),
+    lastMessageAt: mem?.at || disk?.at || null,
     gatewayWarning: inst?.gatewayWarning ? inst.gatewayWarning() : null,
     web: inst?.web || null,
     terminal: inst?.terminal || null,

@@ -80,10 +80,10 @@
   /* ── layout ── */
   --sidebar-w: 300px;
   --panel-w: 470px;
-  --row-h: 52px;          /* screenshot wins over rakazo's h-8 */
-  --avatar: 30px;
+  --row-h: 62px;          /* REF-08 at matched 1280 width: ~64px */
+  --avatar: 34px;         /* REF-08 at matched width: 34-38px */
   --avatar-r: 50%;
-  --header-h: 56px;
+  --header-h: 64px;
   --bubble-max: 700px;
   --menu-w: 264px;        /* [bot-context-menu.tsx:82] */
   --menu-min-w: 144px;    /* [context-menu.tsx:45] */
