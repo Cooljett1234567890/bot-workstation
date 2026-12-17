@@ -90,7 +90,9 @@ no measurable delta, and the report names each specific difference that cannot c
   (25,76), preview 82 px at y203, swatches y307–344, shape row 362–400, input 422×46
   at y469, button 130×45 at y548, suggestion cards y742–918 (394/344 px, 22 px gap),
   card title ink y792, description lines y826/854. Ledger AB-001..AB-006 closed.
-  Untested: creating a bot through the onboarding form (API path shared with wizard).
+  Tested live in headless Chromium: colour/shape selection, suggestion prefill
+  ("Night Shift"), primary enabled, POST /api/bots creates bot with chosen
+  shape/colour, onboarding closes and selects it (test bot deleted after).
 - Pending: 3 blind judges on `/tmp/judge-ab-r46/pair-*.png`.
 
 ---
