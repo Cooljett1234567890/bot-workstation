@@ -704,3 +704,10 @@ body.browser-chrome .traffic { display: flex; }
 .ask-opts { border-color: #2e2e2e; }
 .ask-opt + .ask-opt { border-top-color: #303030; }
 .ask-key { width: 22px; height: 22px; font-size: 12px; color: #a8a8a8; }
+/* round-45: capy r44 — footer cloud-download glyph, outward arrow label, sidebar hairline 24, share 22x19 + 2px down, send circle 31 glyph 27 */
+#sidebar { border-right-color: #181818; }
+.head-actions { top: 2px; }
+.head-actions #btn-panel svg { width: 22px; height: 19px; }
+.foot-round svg { width: 20px; height: 20px; }
+.composer #btn-send { width: 31px; height: 31px; }
+.composer #btn-send svg { width: 27px; height: 27px; }
