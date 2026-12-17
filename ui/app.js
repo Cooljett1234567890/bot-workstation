@@ -974,7 +974,7 @@ boot();
 
 // ── create-first-bot onboarding (AB- surface, REF-11) ────────────────
 const OB_COLORS = [
-  "#8c663f", "#eb4142", "#ee702f", "#f09e3a", "#5cc57b",
+  "#8c663f", "#eb4142", "#ee702f", "#f09e3a", "#57c779",
   "#54b9a7", "#3b82f4", "#8a5bf4", "#e74898", "#777777",
 ];
 const OB_SHAPES = ["blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop"];

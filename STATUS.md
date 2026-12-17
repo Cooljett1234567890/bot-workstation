@@ -106,8 +106,13 @@ no measurable delta, and the report names each specific difference that cannot c
   super-vl 10, capy 9 (claims hero medallion 85 vs 80 - probe shows 82×82 both, discarded);
   r51 omni/super pending, capy **9.5** (residual: excluded glyph artwork, one swatch hue
   within 5 RGB levels, bottom-left label fractionally heavier).
-- AB- marked **gated-on-plateau-exit**: matched geometry/type/wrap verified by probes;
-  residual capy deltas are non-structural/sub-pixel and the remaining lanes fail.
+- Round-52: darker wallpaper surround matched REF-11, swatch 5 corrected to ref RGB
+  (87,199,121), identity label weight 300. Judges r52: omni **10**, super-vl **10**,
+  capy **8.5** (claims card titles larger; measurement shows ours smaller: ref card
+  title ink y812–833 22 px vs ours y812–830 19 px; capy claim recorded as
+  contradicted-by-measurement, discarded per protocol).
+- AB- not gated yet: raising card title to 24 px / desc 20 px for round-53 per
+  measured delta; if capy still <10 the plateau exit applies with numbers recorded.
 
 ---
 

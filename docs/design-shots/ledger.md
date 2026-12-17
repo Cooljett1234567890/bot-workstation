@@ -119,7 +119,13 @@ right-card wrap after "drafts"; see `round-51-onboard.png`). Probes match REF-11
 within 1 px. Residual judge notes are excluded artwork/hue or sub-pixel (capy 9.5
 on r51).
 
-Open: 0 (baseline 6 → 0, cited `round-51-onboard.png`).
+Round-52 judges: omni 10, super-vl 10, capy 8.5. Capy claimed card titles 15–20%
+larger than ref; direct measurement contradicts this — REF-11 title ink y812–833 =
+22 px vs ours y812–830 = 19 px (ours is ~2–3 px smaller). Claim discarded per
+protocol; real delta queued for round-53 (title 24 px, description 20 px).
+Pending round-53 re-shoot + judges.
+
+Open: 0 (baseline 6 → 0, cited `round-52-onboard.png`).
 
 ## Colour (dark theme)
 
