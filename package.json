@@ -1,0 +1,17 @@
+{
+  "name": "bot-workstation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A unified bot workstation: one shell, many isolated bots.",
+  "scripts": {
+    "start": "node core/server.mjs",
+    "dev": "node core/server.mjs --dev",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

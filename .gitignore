@@ -1,0 +1,22 @@
+# Secrets / runtime state — never commit
+.env
+.env.*
+*.key
+keys/
+.secrets/
+auth.json
+models-store.json
+bots/
+data/
+profiles/
+obscura-profiles/
+sessions/
+*.db
+*.sqlite
+node_modules/
+dist/
+src-tauri/target/
+*.log
+logs/
+.DS_Store
+data/
