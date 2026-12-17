@@ -1049,7 +1049,7 @@ function renderOnboard() {
       <div class="ob-cards">
         <button class="ob-card" data-name="Night Shift" data-color="2" data-shape="hex">
           <span class="ob-card-ico">${flatAvatar("hex", "#ee702f", 54)}</span>
-          <span class="ob-card-txt"><b>Night Shift</b><span>Works overnight, and preps your morning digest</span></span>
+          <span class="ob-card-txt"><b>Night Shift</b><span>Works overnight and preps your morning digest</span></span>
         </button>
         <button class="ob-card" data-name="Inbox Triage" data-color="8" data-shape="cloud">
           <span class="ob-card-ico">${flatAvatar("cloud", "#e74898", 54)}</span>

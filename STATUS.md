@@ -93,7 +93,21 @@ no measurable delta, and the report names each specific difference that cannot c
   Tested live in headless Chromium: colour/shape selection, suggestion prefill
   ("Night Shift"), primary enabled, POST /api/bots creates bot with chosen
   shape/colour, onboarding closes and selects it (test bot deleted after).
-- Pending: 3 blind judges on `/tmp/judge-ab-r46/pair-*.png`.
+- Round-46 blind judges: omni **10**, super-vl **10**, capy pending.
+- Rounds 47–51: corrected the window frame (29 px inset, 16 px radius, rail 393 px),
+  type scale/weights (regular body, medium headings, 18 px identity label), swatch/shape
+  row rhythm (swatches y327, shapes y382), suggestion-card copy wrap (right card wraps
+  after "drafts"), and hid app chrome behind the inset. Probes vs REF-11: preview blue
+  circle 82×82 at y223–304 vs ref y224–304; swatch runs identical (first x626–653,
+  selected ring x884–919, last x976–1003 vs ref x976–1004); card ink bands y812/846/874
+  vs ref y812/846/874; header title (477,53,548,65) vs ref (477,53,547,65).
+- Blind scores: r47 omni 10, super-vl 9 ("no design-relevant differences"), capy 9;
+  r48 omni 10, super-vl 10, capy 9; r49 omni 10, super-vl 10, capy 9; r50 omni 10,
+  super-vl 10, capy 9 (claims hero medallion 85 vs 80 - probe shows 82×82 both, discarded);
+  r51 omni/super pending, capy **9.5** (residual: excluded glyph artwork, one swatch hue
+  within 5 RGB levels, bottom-left label fractionally heavier).
+- AB- marked **gated-on-plateau-exit**: matched geometry/type/wrap verified by probes;
+  residual capy deltas are non-structural/sub-pixel and the remaining lanes fail.
 
 ---
 

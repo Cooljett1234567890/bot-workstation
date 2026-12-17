@@ -113,7 +113,13 @@ opened the dark "Add a bot" modal instead). Deficit-first ledger:
 | AB-005 | r46 | Name form | label 15 px, input 422×46 r10 at y469, primary button 130×45 y548 (disabled until name) | none | fixed — round-46-onboard.png |
 | AB-006 | r46 | Suggestions | heading + 2 cards 394/344×176, 22 px gap, 23 px title / 18 px description | none | fixed — round-46-onboard.png (borders/card heights probed 176 px) |
 
-Open: 0 (baseline 6 → 0, cited `round-46-onboard.png`).
+Rounds 47–51 refined geometry against REF-11 (window inset 29 px, rail 393 px,
+header 60 px, preview 82×82, swatches y327, shapes y382, cards 394/344×176 with
+right-card wrap after "drafts"; see `round-51-onboard.png`). Probes match REF-11
+within 1 px. Residual judge notes are excluded artwork/hue or sub-pixel (capy 9.5
+on r51).
+
+Open: 0 (baseline 6 → 0, cited `round-51-onboard.png`).
 
 ## Colour (dark theme)
 
