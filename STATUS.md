@@ -53,6 +53,10 @@ no measurable delta, and the report names each specific difference that cannot c
   **Rounds 38–39 blind judges:** omni **10/10**, super-vl **10/10**, capy pending.
   Round-39 measures: composer left edge 327 vs ref 328, height 48 vs ref 45–49, right edge
   1263; footer account circle 40 px vs ref 41; footer white circle 40 vs ref 39.
+  Round-40 (capy r38 fixes): options list raised to `#292929` over `#232323` card,
+  rounded-square 23 px letter badges, 36 px answer field on `#0b0b0b`, 63 px option rows.
+  Round-40 probes vs ref: card bg 35 vs 34, options 41 vs 41, input bg 11 vs 10,
+  options block 191 px vs 189 px, composer 48 px vs 45–49 px, footer circle 40 vs 41.
   Main is **not yet gated** until the third distinct judge returns 10; AB- is not opened.
 
 ---

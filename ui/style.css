@@ -672,3 +672,18 @@ body.browser-chrome .traffic { display: flex; }
 /* round-39: footer account circle 40px + 16px side inset (measured ref 41 vs 38) */
 .side-foot { padding: 6px 16px 18px; }
 .foot-main .acct-av { width: 40px; height: 40px; font-size: 15px; }
+/* round-40: capy r38 — raise options list, rounded-square badges, input height/bg, row height */
+.ask-card { padding: 12px 16px 14px; }
+.ask-opts { background: #292929; border: 1px solid #363636; }
+.ask-opt { padding: 11px 13px; }
+.ask-opt + .ask-opt { border-top-color: #383838; }
+.ask-key {
+  width: 23px; height: 23px; border-radius: 5px;
+  background: #373737; border: 1px solid #444; color: #b0b0b0;
+  font-size: 13px;
+}
+.ask-free {
+  height: 36px; background: #0b0b0b; border-color: #252525;
+  border-radius: 9px; color: #ededed;
+}
+.ask-free::placeholder { color: #d2d2d2; }
