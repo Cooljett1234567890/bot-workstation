@@ -669,3 +669,6 @@ body.browser-chrome .traffic { display: flex; }
 .thread { padding-top: 26px; }
 .ask-block { width: 100%; }
 .bubble { padding: 6px 15px; }
+/* round-39: footer account circle 40px + 16px side inset (measured ref 41 vs 38) */
+.side-foot { padding: 6px 16px 18px; }
+.foot-main .acct-av { width: 40px; height: 40px; font-size: 15px; }

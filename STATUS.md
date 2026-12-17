@@ -50,7 +50,10 @@ no measurable delta, and the report names each specific difference that cannot c
   capy spacing fixes: chat bg `#090909`, muted `#8e8e8e`, placeholder `#5f5f5f`,
   composer 48 px with 32 px plus chip / 33 px mic / white send, bubble padding 6×15,
   thread top offset 26 px, full-width ask card, footer pill 42 px / circle 40 px.
-  Waiting on three distinct 10/10 judges; main is **not gated** and AB- is not opened.
+  **Rounds 38–39 blind judges:** omni **10/10**, super-vl **10/10**, capy pending.
+  Round-39 measures: composer left edge 327 vs ref 328, height 48 vs ref 45–49, right edge
+  1263; footer account circle 40 px vs ref 41; footer white circle 40 vs ref 39.
+  Main is **not yet gated** until the third distinct judge returns 10; AB- is not opened.
 
 ---
 
