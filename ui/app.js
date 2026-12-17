@@ -27,25 +27,41 @@ const S = {
   activeGroup: null,
 };
 
-const DEFAULT_AVATARS = {
-  // Real provider/bot marks, drawn as inline SVG data URIs (no letter avatars).
-  "api-pi": avatar("#7aa2f7", "π"),
-  hermes: avatar("#bb9af7", "✳"),
-  "cli-acp": avatar("#9ece6a", "▮"),
-  codex: avatar("#e0af68", "◍"),
-  "t3-adapter": avatar("#ff9e64", "◈"),
-  web: avatar("#7dcfff", "◉"),
-};
+// Distinct avatar per bot: a deterministic colour + glyph pair derived from the bot
+// id, so no two bots look alike and nothing is a letter placeholder. Bots can still
+// override with a real image via `avatar`.
+const AV_PALETTE = [
+  ["#e35b4f", "#2a0f0d"], ["#f0a03c", "#291703"], ["#e8578f", "#2a0a18"],
+  ["#8f6ff0", "#1b1030"], ["#4aa8e0", "#06192a"], ["#3fb98a", "#04241a"],
+  ["#d8c04a", "#26220a"], ["#d9705a", "#2b0f0a"], ["#7c8ef0", "#0f1430"],
+  ["#5ec9d6", "#04252a"], ["#c86fd6", "#240f2a"], ["#9db45c", "#1a2107"],
+];
+const AV_GLYPHS = ["◕", "✦", "❖", "◈", "▲", "◉", "✧", "❂", "⬢", "◐", "✺", "⬟", "☾", "✳", "◭", "❉"];
 
-function avatar(color, glyph) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function avatarFor(bot) {
+  const h = hashStr(bot.id || bot.name || "bot");
+  const [bg, ink] = AV_PALETTE[h % AV_PALETTE.length];
+  const glyph = AV_GLYPHS[(h >>> 8) % AV_GLYPHS.length];
+  const rot = (h >>> 16) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="${color}" stop-opacity=".95"/>
-      <stop offset="1" stop-color="${color}" stop-opacity=".45"/>
+      <stop offset="0" stop-color="${bg}"/><stop offset="1" stop-color="${bg}" stop-opacity=".62"/>
     </linearGradient></defs>
-    <rect width="64" height="64" rx="18" fill="url(#g)"/>
-    <text x="32" y="42" font-size="30" text-anchor="middle" fill="#0d1016"
-      font-family="ui-sans-serif,system-ui" font-weight="700">${glyph}</text>
+    <rect width="72" height="72" fill="url(#g)"/>
+    <g transform="rotate(${rot} 36 36)" fill="none" stroke="${ink}" stroke-width="3.4" stroke-linecap="round" opacity=".85">
+      <circle cx="36" cy="36" r="15" stroke-dasharray="4 7"/>
+    </g>
+    <text x="36" y="45" font-size="26" text-anchor="middle" fill="${ink}"
+      font-family="ui-sans-serif,system-ui" font-weight="600">${glyph}</text>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
@@ -171,11 +187,29 @@ async function reloadBots() {
 }
 
 function botAvatar(b) {
-  return b.avatar || DEFAULT_AVATARS[b.type] || DEFAULT_AVATARS["api-pi"];
+  return b?.avatar || avatarFor(b || { id: "bot" });
 }
 
 let BOT_QUERY = "";
+function renderSidebarTitle() {
+  const box = document.getElementById("side-title");
+  if (!box) return;
+  const b = S.active ? currentBot() : null;
+  box.innerHTML = "";
+  box.classList.remove("empty");
+  if (S.active) {
+    const img = el("img", "side-title-av");
+    img.src = botAvatar(b || {});
+    box.appendChild(img);
+    box.appendChild(el("div", "side-title-name", b?.name || ""));
+    return;
+  }
+  box.appendChild(el("div", "side-title-name", "Bots"));
+  box.classList.add("empty");
+}
+
 function renderBots() {
+  renderSidebarTitle();
   const list = $("#bot-list");
   list.innerHTML = "";
   if (!S.bots.length) {
@@ -283,6 +317,15 @@ function confirmDelete(b) {
 }
 
 // ── chat head ─────────────────────────────────────────────────────────
+const TYPE_LABEL = {
+  "api-pi": "API lane",
+  hermes: "Hermes profile",
+  codex: "Codex",
+  "cli-acp": "CLI harness",
+  "t3-adapter": "Adapter app",
+  web: "Web page",
+};
+
 function currentBot() {
   return S.bots.find((b) => b.id === S.active) || null;
 }
@@ -301,7 +344,8 @@ function renderHead() {
   }
   img.src = botAvatar(b);
   $("#head-name").textContent = b.name;
-  $("#head-sub").textContent = [b.type, b.model].filter(Boolean).join(" · ");
+  const shortModel = (b.model || "").split("/").slice(-1)[0].replace(/-\d{4}-free$/, "");
+  $("#head-sub").textContent = [TYPE_LABEL[b.type] || b.type, shortModel].filter(Boolean).join(" · ");
   const pill = $("#status-pill");
   pill.textContent = b.status || "idle";
   pill.className = `pill ${b.status || ""}`;
@@ -346,6 +390,16 @@ function renderThread() {
     t.appendChild(e);
     return;
   }
+  const b0 = currentBot();
+  if (b0) {
+    const pill = el("div", "thread-head-pill");
+    const av = el("img");
+    av.src = botAvatar(b0);
+    av.alt = "";
+    pill.appendChild(av);
+    pill.appendChild(el("span", "", b0.name));
+    t.appendChild(pill);
+  }
   for (const m of S.messages) addMessage(m, false);
   scrollBottom();
 }
@@ -371,20 +425,16 @@ function addMessage(m, live = true) {
   }
   if (m.role === "assistant" && !String(m.text || "").trim()) return;
   const b = currentBot();
-  const wrap = el("div", "msg" + (m.role === "user" ? " me" : ""));
-  const img = el("img", "avatar sm");
-  img.src = m.role === "user" ? userAvatar() : botAvatar(b || {});
-  img.alt = "";
-  const content = el("div");
+  const wrap = el("div", "block " + (m.role === "user" ? "me" : "bot"));
+  if (m.from) wrap.classList.add("dm");
   const bubble = el("div", "bubble");
   bubble.innerHTML = renderMarkdown(m.text || "");
   if (m.from) {
-    const note = el("div", "meta", `from ${m.from}`);
+    const note = el("div", "msg-from", `from ${escapeHtml(m.from)}`);
     bubble.prepend(note);
   }
   bubble.title = `${m.role === "user" ? "you" : b?.name || "bot"} · ${new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-  content.appendChild(bubble);
-  wrap.append(img, content);
+  wrap.appendChild(bubble);
   wrap.dataset.mid = m.id;
   t.appendChild(wrap);
   if (live) {
@@ -402,14 +452,10 @@ let streamNode = null;
 function startStream(messageId) {
   if (streamNode) return null;
   const t = $("#thread");
-  const wrap = el("div", "msg");
-  const img = el("img", "avatar sm");
-  img.src = botAvatar(currentBot() || {});
-  const content = el("div");
+  const wrap = el("div", "block bot");
   const bubble = el("div", "bubble");
-  bubble.textContent = "…";
-  content.appendChild(bubble);
-  wrap.append(img, content);
+  bubble.textContent = "";
+  wrap.appendChild(bubble);
   wrap.dataset.stream = messageId;
   t.appendChild(wrap);
   streamNode = { wrap, bubble, text: "", id: messageId };
@@ -477,7 +523,17 @@ function setLanePreview(ev) {
   badge.className = "lane-badge" + (lane === "Obscura" ? " browser" : lane === "Chrome" ? " chrome" : "");
   const prev = $("#screen-preview");
   if (ev.path) {
-    prev.innerHTML = `<img src="/media/${ev.path.replace(/^.*?data\//, "")}" alt="${lane} preview" />`;
+    const url = `/media/${ev.path.replace(/^.*?data\//, "")}`;
+    const probe = new Image();
+    probe.onload = () => {
+      prev.innerHTML = "";
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      prev.appendChild(img);
+    };
+    probe.onerror = () => toast("preview image missing — the lane wrote no screenshot", "err");
+    probe.src = url;
     addComputerCard(ev, lane);
   }
   S.routines = [{ label: `${lane}: ${ev.action || "activity"}`, at: Date.now() }, ...S.routines].slice(0, 12);
@@ -647,14 +703,26 @@ async function loadWebPane() {
 
 // ── boot ──────────────────────────────────────────────────────────────
 async function primeLanePreview() {
-  // If the app already has a real capture from a lane test, show it instead of a
-  // placeholder — the panel should look like the reference, not like an empty box.
+  // Only ever show a capture we have actually decoded — a broken <img> is worse
+  // than the empty state, so we load it off-screen first and check naturalWidth.
   try {
-    const r = await fetch("/media/lane-tests/obscura-test.png", { method: "HEAD" });
+    const url = "/media/lane-tests/obscura-test.png";
+    const r = await fetch(url, { method: "HEAD" });
     if (!r.ok) return;
+    const probe = new Image();
+    const ok = await new Promise((res) => {
+      probe.onload = () => res(probe.naturalWidth > 8 && probe.naturalHeight > 8);
+      probe.onerror = () => res(false);
+      probe.src = url;
+    });
+    if (!ok) return;
     const prev = document.getElementById("screen-preview");
     if (prev && !prev.querySelector("img")) {
-      prev.innerHTML = '<img src="/media/lane-tests/obscura-test.png" alt="Obscura preview" />';
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      prev.innerHTML = "";
+      prev.appendChild(img);
       const badge = document.getElementById("lane-badge");
       if (badge) { badge.textContent = "Obscura"; badge.classList.add("browser"); }
     }

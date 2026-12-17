@@ -3,8 +3,8 @@
    (docs/design-shots/round-1.md): neutral greys, amber accent, 52px rows. */
 :root {
   /* surfaces — neutral, two-step, chat is the darkest layer */
-  --bg: #0a0a0a;          /* chat canvas */
-  --bg-2: #101010;        /* right panel */
+  --bg: #090909;          /* chat canvas */
+  --bg-2: #0d0d0d;        /* right panel */
   --bg-3: #191919;        /* cards, inputs */
   --bg-4: #232323;        /* hover / selected */
   --rail: #121212;        /* sidebar */
@@ -61,13 +61,13 @@
   /* layout — sidebar 26%, panel 480px (≈37% at 1280), chat in between */
   --sidebar-w: 300px;
   --panel-w: 470px;
-  --row-h: 60px;
-  --avatar: 32px;
-  --avatar-r: 34%;
+  --row-h: 53px;
+  --avatar: 30px;
+  --avatar-r: 50%;
   --header-h: 56px;
   --bubble-max: 700px;
   --r-bubble: 18px;
-  --r-composer: 26px;
+  --r-composer: 24px;
   --bg-hover: #1f1f1f;
   --row-selected: #2a2a2a;
 }
