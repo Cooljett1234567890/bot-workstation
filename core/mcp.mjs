@@ -81,6 +81,18 @@ export function wiringFor(bot, paths) {
   return servers;
 }
 
+// Same wiring in the shape ACP `session/new` expects: name/command/args plus env as
+// [{name, value}] pairs (no description field on the wire). Hermes registers these
+// per-session via acp_adapter/server.py:_register_session_mcp_servers.
+export function acpServersFor(bot, paths) {
+  return Object.entries(wiringFor(bot, paths)).map(([name, s]) => ({
+    name,
+    command: s.command,
+    args: s.args || [],
+    env: Object.entries(s.env || {}).map(([k, v]) => ({ name: k, value: String(v) })),
+  }));
+}
+
 export function installedCheck() {
   const out = {};
   const which = (b) => {

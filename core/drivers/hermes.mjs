@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createAcpClient } from "../acp-client.mjs";
+import { acpServersFor } from "../mcp.mjs";
 import { ensure } from "../util.mjs";
 
 export const meta = {
@@ -114,6 +115,9 @@ export function create(ctx) {
       args: ["acp"],
       cwd: paths.workspace,
       env: { HERMES_HOME: home, BOTWS_BOT_ID: bot.id },
+      // Inject the bot's MCP lanes (botnet/hypruse/obscura/chrome + data/mcps.json
+      // picks) into the ACP session — without this, hermes bots ran with zero app tools.
+      mcpServers: acpServersFor(bot, paths),
       onEvent: (u) => {
         // ACP streaming updates: agent_message_chunk / tool calls / thoughts
         if (u.sessionUpdate === "agent_message_chunk") {

@@ -15,6 +15,9 @@ export function createAcpClient({
   // its own allowlist (GEMINI_HOME, AGY_*, BROWSER, ...). Keep that parity here.
   stripEnv = [],
   inheritEnv = true,
+  // ACP-shaped MCP servers sent with session/new: [{ name, command, args, env: [{name, value}] }].
+  // The agent registers them per-session (acp_adapter/server.py:_register_session_mcp_servers).
+  mcpServers = [],
 }) {
   let proc = null;
   let buf = "";
@@ -97,7 +100,9 @@ export function createAcpClient({
     if (msg.method === "session/request_permission") {
       // auto-approve inside the bot's own workspace/scratch lanes, as T3 does with
       // full-access runtime mode; everything here is the user's own machine.
-      send({ jsonrpc: "2.0", id: msg.id, result: { optionId: pickAllow(msg.params) } });
+      // ACP RequestPermissionResponse shape: { outcome: { outcome: "selected", optionId } }.
+      // A bare { optionId } fails Hermes's validation and every edit auto-denies.
+      send({ jsonrpc: "2.0", id: msg.id, result: { outcome: { outcome: "selected", optionId: pickAllow(msg.params) } } });
       return;
     }
     if (msg.method?.startsWith("fs/") || msg.method?.startsWith("terminal/")) {
@@ -152,7 +157,7 @@ export function createAcpClient({
   }
 
   async function newSession(cwdOverride) {
-    const r = await request("session/new", { cwd: cwdOverride || cwd, mcpServers: [] }, 60000);
+    const r = await request("session/new", { cwd: cwdOverride || cwd, mcpServers }, 60000);
     if (r?.sessionId) {
       sessionId = r.sessionId;
       sessionInfo = r;
