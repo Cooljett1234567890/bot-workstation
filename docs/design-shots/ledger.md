@@ -408,5 +408,8 @@ _All round-87 live-view checks pass deterministically; GC- gate still awaits 2 o
 
 | GC-009 | 89 | Summary card top corners missing square shape (REF-12 native top corners are square, bottom corners rounded; capy r88 measured our top corners rounded ~10px): `.set-card.set-device` now `border-radius: 0 0 12px 12px`; measured square from y119 with bottom curve y174–182 matching REF-12 | closed |
 | GC-010 | 89 | Card surface stroke missing (REF-12 cards carry a 1px lighter inner hairline ≈luma 34–35 vs 31 fill; capy r88 measured our flat strokeless edge): `.set-card` now `inset 0 0 0 1px #232323`; measured edge x453 = 35 vs 31 fill on summary and grouped cards | closed |
+| GC-011 | 90 | Modal scrim opacity too weak (REF-12 ≈0.80 black; capy r89 measured our 0.62 / sidebar bed luma 6 vs 3): `.set-scrim { background: rgba(0,0,0,.80) }`; measured sidebar bed scrim result 3 luma = REF-12 3 | closed |
+| GC-012 | 90 | Scrim dimmed the OS window chrome traffic lights (REF-12 leaves them at full brightness above the overlay; capy r89 measured ours at ≈0.37×): `body.browser-chrome .traffic { z-index: 60 }` above the z-50 scrim; measured full-brightness triplet (36,182,58) at x18–77 y18–29 | closed |
 
 _Round 88 panel: omni 10/10, super-vl 10/10, capy 8/10 (GC-009/GC-010). Shots `docs/design-shots/round-88-groups.png` and `round-88-settings.png`; round 89 shots `docs/design-shots/round-89-groups.png` and `round-89-settings.png`, three r89 judges dispatched._
+_Round 89 panel: omni 10/10, capy 9/10 (GC-011/GC-012), super-vl no score. Shots `docs/design-shots/round-90-groups.png` and `round-90-settings.png`; three r90 judges dispatched._

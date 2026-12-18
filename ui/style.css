@@ -1607,3 +1607,7 @@ body.cu-light .web-live .btn.web-open {
 /* round-89: card-surface parity with REF-12 (capy r88 findings) */
 .set-card { box-shadow: inset 0 0 0 1px #232323; }
 .set-card.set-device { border-radius: 0 0 12px 12px; }
+
+/* round-90: modal scrim parity with REF-12 (capy r89 findings) */
+.set-scrim { background: rgba(0,0,0,.80); }
+body.browser-chrome .traffic { z-index: 60; }
