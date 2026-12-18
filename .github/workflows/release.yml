@@ -53,8 +53,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
-          releaseName: "Bot Workstation v0.1.0"
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.1' }}
+          releaseName: "Bot Workstation v0.1.1"
           releaseBody: "Bot Workstation desktop bundles: Linux AppImage, Windows installer EXE, and universal macOS DMG."
           releaseDraft: false
           prerelease: false

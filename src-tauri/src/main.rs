@@ -38,6 +38,10 @@ fn spawn_core() -> Option<Child> {
         .arg("--port")
         .arg(&port)
         .env("BOTWS_PORT", &port)
+        // AppImage sets LD_LIBRARY_PATH to its bundled libs, which can break
+        // the system Node sidecar (e.g. libffi version mismatch). Let Node use
+        // the system libraries.
+        .env_remove("LD_LIBRARY_PATH")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     // Respect an explicit BOTWS_DATA (repo checkout/launcher); installed builds
