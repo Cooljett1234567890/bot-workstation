@@ -4,8 +4,8 @@ Version=1.0
 Name=Bot Workstation
 GenericName=Bot Shell
 Comment=One shell, many isolated bots on this laptop
-Exec=/home/jett/Projects/bot-workstation/launch.sh
-Icon=/home/jett/Projects/bot-workstation/src-tauri/icons/icon.png
+Exec=env BOTWS_DATA=/home/jett/Projects/bot-workstation/data /home/jett/Applications/BotWorkstation.AppImage
+Icon=/home/jett/.local/share/icons/hicolor/256x256/apps/bot-workstation.png
 Terminal=false
 Categories=Development;
 Keywords=bot;bots;agent;agents;workstation;council;
