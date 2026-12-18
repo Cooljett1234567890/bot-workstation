@@ -156,22 +156,15 @@ await shot("plugins");
 await ev(`document.querySelector('.pl-screen')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
-// 7. right panel: computer tab with an activity card injected from a fake event
+// 7. right panel: computer tab (CU- REF-01 logical 1280x974, light panel state)
 await sleep(400);
-await ev(`(() => {
-  // render one activity card exactly as a live computer event would
-  const t = document.querySelector('#thread');
-  const card = document.createElement('div');
-  card.className = 'comp-card';
-  card.innerHTML = '<div class="cc-head"><span class="cc-badge">Computer</span><b>screenshot · gedit</b>' +
-    '<span class="muted" style="margin-left:auto">10:42</span></div>' +
-    '<div style="height:190px;background:linear-gradient(135deg,#1c2333,#2a2036);display:grid;place-items:center;color:#8b8f9a;font-size:12px">window preview</div>' +
-    '<div class="cc-actions"><button class="btn ghost">Open</button><button class="btn ghost">Take control</button></div>';
-  t.appendChild(card);
-  return true;
-})()`);
-await sleep(600);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 974, deviceScaleFactor: 1, mobile: false });
+await ev(`window.__demoCu ? window.__demoCu() : false`);
+await sleep(1200);
 await shot("panel-computer");
+await ev(`window.__setLight ? window.__setLight(false) : false`);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+await sleep(300);
 
 // 8. group chat dialog
 await ev(`[...document.querySelectorAll('.side-link')].find(b=>b.dataset.open==='groups')?.click()`);

@@ -172,6 +172,21 @@ Judges r72: omni **10/10**, super-vl **10/10**, capy **10/10** (no in-scope
 discrepancies). **ST- GATED at round 72**, cited `round-72-settings.png`.
 Moving to CU- computer panel, then ED-, GC-.
 
+### Round 73 — CU- computer panel (REF-01, 1280×974)
+
+Rebuilt the CU- state in light form scoped to `body.cu-light`: sidebar 273 px
+`#f5f5f5`, chat 499 px `#fcfcfc`, right panel 508 px `#fdfdfd` with 2 px
+`#f8f8f8` divider; `.cu-head` (avatar 67 px, name, three CJK tabs with
+active pill x1040–1147 y186–211), 19 px gap, 303 px preview with light wall +
+taskbar, centred dark Open pill (x999–1058 y367–397), red annotation
+(966,339)–(1096,420), caption; light chat header pill, bubbles `#f0f0f0`,
+composer 46 px white with 2 px border and pink send. Probes match REF-01 to
+within 1–2 px on every measured element (selected row x5–259 y173–226,
+title blob 106–157 y72–125, badge 147–161 y113–127, tool buttons
+1192–1272 y4–40, avatar 1000–1057 y63–120, tab pill 1040–1147, red box,
+open pill, composer border rows 919–920/963–964). Ledger CU-001…CU-009
+closed. Awaiting blind judges for r73.
+
 ---
 
 ---

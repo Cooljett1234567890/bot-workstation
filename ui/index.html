@@ -38,6 +38,7 @@
         <button class="foot-pill" id="foot-menu-btn">Plugins</button>
         <button class="foot-round" id="foot-add-btn" title="Add bot">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12v8"/><path d="m8 16 4 4 4-4"/><path d="M4.4 15.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.4 8.3"/></svg>
+          <span class="cu-grid-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2.2" y="2.2" width="4.3" height="4.3" rx="1"/><rect x="9.5" y="2.2" width="4.3" height="4.3" rx="1"/><rect x="2.2" y="9.5" width="4.3" height="4.3" rx="1"/><path d="M11.65 9.2v5.1M9.1 11.75h5.1"/></svg></span>
         </button>
       </div>
       <div class="foot-pop" id="foot-pop" hidden>
@@ -101,6 +102,19 @@
 
   <!-- ── right panel ────────────────────────────────────────── -->
   <section id="right-panel">
+    <div class="cu-head" aria-hidden="true">
+      <div class="cu-tools">
+        <button class="cu-tool" type="button" title="Share"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2.7"/><path d="M5.2 5.3 8 2.5l2.8 2.8"/><path d="M3.2 9.4v3.1c0 .6.5 1.1 1.1 1.1h7.4c.6 0 1.1-.5 1.1-1.1V9.4"/></svg></button>
+        <button class="cu-tool" type="button" title="Close"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="m3.6 3.6 8.8 8.8M12.4 3.6 3.6 12.4"/></svg></button>
+      </div>
+      <div class="cu-avatar" id="cu-avatar"></div>
+      <div class="cu-name" id="cu-name"></div>
+      <div class="cu-tabs" role="tablist">
+        <button class="cu-tab" type="button">詳細</button>
+        <button class="cu-tab" type="button">ライブラリ</button>
+        <button class="cu-tab active" type="button">コンピューター</button>
+      </div>
+    </div>
     <div class="tabs" id="panel-tabs">
       <button class="tab active" data-tab="computer">Computer</button>
       <button class="tab" data-tab="files">Files</button>
@@ -109,6 +123,15 @@
     </div>
     <div class="panel-body">
       <div class="panel-pane active" id="pane-computer">
+        <div class="cu-stage">
+          <div class="cu-screen">
+            <div class="cu-wall"></div>
+            <div class="cu-task"></div>
+            <button class="cu-open" type="button"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.2H3.6c-.4 0-.7.3-.7.7v8.2c0 .4.3.7.7.7h8.2c.4 0 .7-.3.7-.7V9.3"/><path d="M9.3 2.6h4.1v4.1M13.1 2.9 7.4 8.6"/></svg><span>開く</span></button>
+            <div class="cu-annot"></div>
+          </div>
+          <div class="cu-caption" id="cu-caption"></div>
+        </div>
         <div class="lane-badge" id="lane-badge">Computer</div>
         <div class="screen-preview" id="screen-preview">
           <div class="screen-empty">

@@ -337,7 +337,38 @@ function renderHead() {
   pill.className = `pill ${b.status || ""}`;
   $("#model-line").textContent = b.model || "—";
   $("#conv-line").textContent = S.conversation ? S.conversation.replace(/^c_/, "") : "";
+  syncCuHead();
 }
+
+function syncCuHead() {
+  const b = S.active ? currentBot() : null;
+  const av = document.getElementById("cu-avatar");
+  if (av) av.innerHTML = b ? avatarSvg({ ...b, avatarShape: "blob" }, { size: 58 }) : "";
+  const nm = document.getElementById("cu-name");
+  if (nm) nm.textContent = b?.name || "";
+  const cap = document.getElementById("cu-caption");
+  if (cap) cap.textContent = b ? `${b.name}'s screen` : "";
+}
+
+window.__setLight = (on) => {
+  document.body.classList.toggle("cu-light", !!on);
+  syncCuHead();
+  return true;
+};
+
+window.__demoCu = () => {
+  document.body.classList.add("cu-light");
+  syncCuHead();
+  const now = Date.now();
+  S.messages = [
+    { role: "assistant", at: now - 90000, text: "Hello, I'm the test bot. Nice to meet you — how can I help you today?" },
+    { role: "assistant", at: now - 60000, text: "First, tell me what kind of work you'd like me to take on. If there's anything you want to try, just send it over and I'll get started." },
+  ];
+  renderThread();
+  switchPanel("computer");
+  renderHead();
+  return true;
+};
 
 async function selectBot(botId) {
   S.active = botId;

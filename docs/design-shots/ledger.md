@@ -221,6 +221,22 @@ toggles #292929, Update label #5d5d5d, Reset geometry/colour all match).
 
 Open: 0 (baseline 8 → 0, cited `round-72-settings.png`).
 
+## CU- computer panel (REF-01, round-73)
+
+| ID | Round | Element | Reference | Before | Status |
+|---|---|---|---|---|---|
+| CU-001 | r73 | Light scoped shell | sidebar 273 `#f5f5f5`, chat 499 `#fcfcfc`, right 508 `#fdfdfd`, divider 2 px `#f8f8f8` at x772–773 | dark app shell | fixed — round-73-panel-computer.png |
+| CU-002 | r73 | Side head + title | traffic dots x10–67 y9–20; white 36 px search/add buttons; black 60 px title blob x106–157 y72–125, orange check badge (147,113)–(161,127), name ink y138–146 | dark icons/no badge | fixed — round-73-panel-computer.png |
+| CU-003 | r73 | Sidebar rows | selected row x5–259 y173–226 `#e4e4e4` r12; 56 px pitch; 35 px avatars | dark rows | fixed — round-73-panel-computer.png |
+| CU-004 | r73 | Sidebar footer | avatar x9–44 y928–962, name x55, white 34 px grid-plus button at right, no Plugins label | dark Plugins pill | fixed — round-73-panel-computer.png |
+| CU-005 | r73 | Chat header + thread | white pill top4 h39 min-w110; date ink y77–86; bubbles `#f0f0f0` x288–663 y109–166 / y171–250; text 15.5/22.5 | dark bubbles/header | fixed — round-73-panel-computer.png |
+| CU-006 | r73 | Composer | white 46 px r24 x288–755 y919–964, 2 px `#ededed` border, 29 px round buttons, pink send x719–748 y927–955 | dark 50 px composer | fixed — round-73-panel-computer.png |
+| CU-007 | r73 | Right header | Share/Close 36 px white circles x1192–1272 y4–40; 67 px avatar x1000–1057 y63–120; name ink y148–159; tabs CJK 13 px with active pill x1040–1147 y186–211 | legacy tabs | fixed — round-73-panel-computer.png |
+| CU-008 | r73 | Screen preview | x788–1269 y231–533, grey wall, 11 px taskbar, centred dark Open pill x999–1058 y367–397, red box (966,339)–(1096,420), caption ink y545–553 | old preview | fixed — round-73-panel-computer.png |
+| CU-009 | r73 | Demo state | `window.__demoCu()` seeds two assistant messages + computer pane + light; shoot step overrides 1280×974 | `__setLight` only | fixed — round-73-panel-computer.png |
+
+Open: r73 awaiting 3 blind judges (pixel probes match REF-01 within 1–2 px).
+
 ## Colour (dark theme)
 
 | Token | Value | src |
