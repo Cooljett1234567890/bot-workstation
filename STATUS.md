@@ -168,7 +168,9 @@ Open 0 cited `round-71-settings.png`. Judges r71: omni **10**, super-vl **10**
 (no in-scope discrepancies), capy **9** (switch track `#353535` vs REF ~`#292929`;
 Update label max 142 vs REF 93). Round-72 fixed both — track probe 41 vs REF
 40–41, switch 27×18 x954–980 y249–266 (REF same), Update label max 93 = REF 93.
-Judges pending on r72 pair.
+Judges r72: omni **10/10**, super-vl **10/10**, capy **10/10** (no in-scope
+discrepancies). **ST- GATED at round 72**, cited `round-72-settings.png`.
+Moving to CU- computer panel, then ED-, GC-.
 
 ---
 

@@ -214,6 +214,11 @@ REF 40–41), switch 27×18 at x954–980 y249–266 with knob x956–969 y251�
 (probe max 93 = REF max 93). Judges r71: omni 10, super-vl 10, capy 9 (both
 capy deltas probe-confirmed and fixed r72).
 
+Judges r72: omni **10/10**, super-vl **10/10** (no in-scope discrepancies),
+capy **10/10** (no in-scope discrepancies; confirmed modal frame, card bands,
+toggles #292929, Update label #5d5d5d, Reset geometry/colour all match).
+**ST- GATED at round 72**, cited `round-72-settings.png`.
+
 Open: 0 (baseline 8 → 0, cited `round-72-settings.png`).
 
 ## Colour (dark theme)
