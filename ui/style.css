@@ -1042,6 +1042,7 @@ body.cu-light .cu-grid-ico svg { width: 16px; height: 16px; }
 /* chat pane */
 body.cu-light #chat-pane { background: #fcfcfc; }
 body.cu-light #chat-head { height: 50px; padding: 0 16px; background: #fcfcfc; border-bottom: 0; }
+body.cu-light .head-actions { display: none; }
 body.cu-light .head-pill {
   top: 4px; height: 39px; min-width: 110px;
   background: #fff; border: 1px solid #f2f2f2; box-shadow: 0 2px 7px rgba(0,0,0,.07);

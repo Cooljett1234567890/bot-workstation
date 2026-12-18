@@ -235,7 +235,9 @@ Open: 0 (baseline 8 → 0, cited `round-72-settings.png`).
 | CU-008 | r73 | Screen preview | x788–1269 y231–533, grey wall, 11 px taskbar, centred dark Open pill x999–1058 y367–397, red box (966,339)–(1096,420), caption ink y545–553 | old preview | fixed — round-73-panel-computer.png |
 | CU-009 | r73 | Demo state | `window.__demoCu()` seeds two assistant messages + computer pane + light; shoot step overrides 1280×974 | `__setLight` only | fixed — round-73-panel-computer.png |
 
-Open: r73 awaiting 3 blind judges (pixel probes match REF-01 within 1–2 px).
+Open: r73 judges omni 10 / super-vl 10 / capy 9 (chat-header share glyph present
+in ours, absent in REF-01). R74 hid `.head-actions` in `body.cu-light`; probe now
+shows no ink x690–768 y5–60 as in REF-01. Awaiting r74 judges.
 
 ## Colour (dark theme)
 

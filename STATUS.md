@@ -185,7 +185,10 @@ within 1–2 px on every measured element (selected row x5–259 y173–226,
 title blob 106–157 y72–125, badge 147–161 y113–127, tool buttons
 1192–1272 y4–40, avatar 1000–1057 y63–120, tab pill 1040–1147, red box,
 open pill, composer border rows 919–920/963–964). Ledger CU-001…CU-009
-closed. Awaiting blind judges for r73.
+closed. R73 judges: omni **10/10**, super-vl **10/10**, capy **9** (chat-header
+share glyph x737–750 y26–42 present in ours, absent in REF-01 — probe-confirmed).
+Round-74 hid `.head-actions` in `body.cu-light`; re-shot `round-74-panel-computer.png`
+(probe: no ink x690–768 y5–60 vs REF none). Awaiting r74 judges.
 
 ---
 
