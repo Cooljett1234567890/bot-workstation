@@ -133,8 +133,18 @@ no measurable delta, and the report names each specific difference that cannot c
   x191–429, badge right edge 516 exact, granola desc extends to 1069 vs 1076.
 - Judges r54: omni **10**, super-vl **9** (truncation nits), capy **9** (row
   rhythm/scrollbar nits; probes show row stride 92 px and Add pill 36 px both).
-  Round-56 re-shot with the measured type/measure fixes, judges dispatched.
-  Ledger PL-001..PL-007 closed.
+  r56 judges: omni **10**, super-vl **10**, capy **8** (title weight, chips,
+  search, backdrop, scrollbar). Rounds 57–61 fixed the probe-confirmed deltas:
+  title weight 500 + .18 px stroke + .02em tracking (ink 445 vs ref 476),
+  search box y264–309 height 46 with icon+placeholder x115–273 exact vs ref,
+  chip rows y326/374/421 exact, scrollbar thumb x1212–1216 y476–524 rgb228 =
+  ref, Add pill y566–602 x555–617 exact.
+- Judges r61: omni **10**, super-vl **9** (no in-scope discrepancy; differences
+  all in excluded OS chrome/content), capy **9** (close glyph 12×12 vs ref
+  15×15 — confirmed real, queued r62; secondary text ink heavier than ref —
+  queued r62; chip height identical 37 px both — discarded).
+- Source order: `round-61-plugins.png` is the current cited shot. Ledger
+  PL-001..PL-008; Open: 1 (close glyph).
 
 ---
 

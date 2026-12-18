@@ -157,9 +157,20 @@ View all right 1164 exact; Team plugins 115,773–217,789 vs 115,773–217,787),
 team title (191,823–428,841 vs 191,823–429,840) and badge right edge 516.
 Judges: r54 omni 10, super-vl 9 (claimed truncation points), capy 9 (row
 rhythm/scrollbar nits contradicted by probes: row stride 92 px both, Add pill
-36 px both); r56 re-judged after the measured type/measure fixes.
+36 px both); r56 omni 10, super-vl 10, capy 8 (title weight, chips, search,
+backdrop, scrollbar).
+Rounds 57–61 closed the probe-confirmed r56 deltas: title weight 600→500 with
+0.18 px stroke + .02em tracking (ink density 445 vs ref 476, bbox right 179 vs
+180), search box y264–309 h46 exact and placeholder/icon x115–273 vs ref
+115–273, chip rows y326/374/421 exact, thumb at x1212–1216 y476–524 rgb228 =
+ref 228, Add pill y566–602 + x555–617 exact. Judges r61: omni **10**, super-vl
+**9** (no in-scope discrepancy; reported differences all in excluded chrome),
+capy **9** (close glyph measured 12×12 vs ref 15×15 — real, queued r62;
+secondary text ink ours #6f dominant vs ref lighter AA spread — queued r62;
+chip height/probes identical 37 px both — discarded; gmail icon tile under
+probe r62).
 
-Open: 0 (baseline 7 → 0, cited `round-56-plugins.png`).
+Open: 1 (PL-008 close glyph 12×12 vs ref 15×15; cited `round-61-plugins.png`).
 
 ## Colour (dark theme)
 

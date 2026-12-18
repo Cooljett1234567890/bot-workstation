@@ -775,6 +775,7 @@ body.onboarding #app { visibility: hidden; }
   box-sizing: border-box; text-align: left;
 }
 .pl-dialog * { box-sizing: border-box; }
+.pl-dialog::after { content: ""; position: absolute; right: 4px; top: 381px; width: 5px; height: 48px; border-radius: 3px; background: rgba(0,0,0,.095); }
 .pl-dialog .pl-close {
   position: absolute; left: 1113px; top: 17px; width: 32px; height: 32px;
   border: 0; background: transparent; color: #3b3b3b; cursor: pointer;
@@ -783,7 +784,7 @@ body.onboarding #app { visibility: hidden; }
 .pl-dialog .pl-close:hover { background: #f0f0f0; }
 .pl-dialog .pl-title {
   position: absolute; left: 45px; top: 49.5px; margin: 0;
-  font-size: 23px; line-height: 29px; font-weight: 600; letter-spacing: -.012em; color: #111;
+  font-size: 23px; line-height: 29px; font-weight: 500; letter-spacing: .02em; color: #111; -webkit-text-stroke: .18px #111;
 }
 .pl-installed {
   position: absolute; left: 50px; top: 112px; height: 33px;
@@ -809,18 +810,19 @@ body.onboarding #app { visibility: hidden; }
 }
 .pl-chev { margin-left: 11px; color: #7d7d7d; }
 .pl-search {
-  position: absolute; left: 44px; top: 168px; width: 1076px; height: 47px;
-  display: flex; align-items: center; gap: 14px; padding: 0 18px;
+  position: absolute; left: 44px; top: 169px; width: 1076px; height: 46px;
+  display: flex; align-items: center; gap: 6px; padding: 0 18px 0 10px;
   background: #f0f0f0; border: 1px solid #e8e8e8; border-radius: 13px; color: #7b7b7b;
 }
+.pl-search > svg { flex: none; width: 21px; height: 21px; position: relative; top: -1px; }
 .pl-search input {
   flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
-  font: inherit; font-size: 18px; color: #222; padding: 0;
+  font: inherit; font-size: 20.4px; color: #222; padding: 0;
 }
 .pl-search input::placeholder { color: #7d7d7d; opacity: 1; }
 .pl-chips {
   position: absolute; left: 44px; top: 231px; width: 1076px;
-  display: flex; flex-wrap: wrap; gap: 10px;
+  display: flex; flex-wrap: wrap; gap: 10.5px 10px;
 }
 .pl-dialog .pl-chip {
   height: 37px; border: 1px solid #ebebeb; border-radius: 11px;
@@ -885,9 +887,9 @@ body.onboarding #app { visibility: hidden; }
   letter-spacing: .0045em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pl-add {
-  width: 63px; height: 36px; border-radius: 18px; border: 1px solid #ededed;
+  width: 63px; height: 37px; border-radius: 19px; border: 1px solid #ededed;
   background: #f4f4f4; color: #222; font: inherit; font-size: 16px; font-weight: 500;
-  cursor: pointer; padding: 0; letter-spacing: -.01em;
+  cursor: pointer; padding: 0; letter-spacing: -.01em; transform: translateX(1px);
 }
 .pl-add:hover { background: #ececec; }
 .pl-add.added { background: #111; color: #fff; border-color: #111; }
