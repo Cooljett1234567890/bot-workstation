@@ -406,4 +406,7 @@ _All round-87 live-view checks pass deterministically; GC- gate still awaits 2 o
 | GC-007 | 88 | Modal frame hairline missing: REF-12 has a 1px lighter outline on all four edges (≈33–35 luma vs 17 fill); `.set-modal` now carries `inset 0 0 0 1px #212121` (measured x258/x1021 33, top y68 33, bottom y661 33) | closed |
 | GC-008 | 88 | Left-nav rail divider missing: REF-12 has a full-height 1px separator at x≈426 (peak 23 luma vs 17 fill); `.set-modal` background gradient at left 168px gives x426 = 23 across the modal height | closed |
 
-_Shots `docs/design-shots/round-88-groups.png` and `round-88-settings.png`; r88 judges dispatched._
+| GC-009 | 89 | Summary card top corners missing square shape (REF-12 native top corners are square, bottom corners rounded; capy r88 measured our top corners rounded ~10px): `.set-card.set-device` now `border-radius: 0 0 12px 12px`; measured square from y119 with bottom curve y174–182 matching REF-12 | closed |
+| GC-010 | 89 | Card surface stroke missing (REF-12 cards carry a 1px lighter inner hairline ≈luma 34–35 vs 31 fill; capy r88 measured our flat strokeless edge): `.set-card` now `inset 0 0 0 1px #232323`; measured edge x453 = 35 vs 31 fill on summary and grouped cards | closed |
+
+_Round 88 panel: omni 10/10, super-vl 10/10, capy 8/10 (GC-009/GC-010). Shots `docs/design-shots/round-88-groups.png` and `round-88-settings.png`; round 89 shots `docs/design-shots/round-89-groups.png` and `round-89-settings.png`, three r89 judges dispatched._
