@@ -237,7 +237,9 @@ Open: 0 (baseline 8 → 0, cited `round-72-settings.png`).
 
 Open: r73 judges omni 10 / super-vl 10 / capy 9 (chat-header share glyph present
 in ours, absent in REF-01). R74 hid `.head-actions` in `body.cu-light`; probe now
-shows no ink x690–768 y5–60 as in REF-01. Awaiting r74 judges.
+shows no ink x690–768 y5–60 as in REF-01. Judges r74: omni 10, super-vl 10,
+capy 10 (no in-scope discrepancies) → CU- GATED at round 74, cited
+`round-74-panel-computer.png`.
 
 ## Colour (dark theme)
 

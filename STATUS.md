@@ -188,7 +188,9 @@ open pill, composer border rows 919–920/963–964). Ledger CU-001…CU-009
 closed. R73 judges: omni **10/10**, super-vl **10/10**, capy **9** (chat-header
 share glyph x737–750 y26–42 present in ours, absent in REF-01 — probe-confirmed).
 Round-74 hid `.head-actions` in `body.cu-light`; re-shot `round-74-panel-computer.png`
-(probe: no ink x690–768 y5–60 vs REF none). Awaiting r74 judges.
+(probe: no ink x690–768 y5–60 vs REF none). Judges r74: omni **10/10**,
+super-vl **10/10**, capy **10/10** (no in-scope discrepancies). **CU- GATED at
+round 74**, cited `round-74-panel-computer.png`. Moving to ED- bot editor (REF-09).
 
 ---
 
