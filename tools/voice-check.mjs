@@ -154,6 +154,7 @@ async function main() {
       if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else events.push(m);
     };
     await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"); await send("Network.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const NativeWebSocket = window.WebSocket; window.__voiceTestSockets = []; window.WebSocket = class extends NativeWebSocket { constructor(...args) { super(...args); window.__voiceTestSockets.push(this); } }; })();` });
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await send("Page.navigate", { url: `${BASE}/` });
     const ready = await waitFor('document.readyState === "complete" && window.__appReady === true', 25000);
@@ -226,11 +227,43 @@ async function main() {
       check("Voice and rate selects persist changes and restore defaults", different, `voice options ${voiceSelect?.values.length || 0}; rate options ${rateSelect?.values.length || 0}; selects ${JSON.stringify(selectInfo)}`);
 
       await clickText("Test voice");
-      const testVoice = await waitFor(`(()=>{const t=document.body.innerText; return /played|playing|success/i.test(t)?t.slice(-500):null})()`, 12000);
-      const playing = await waitFor(`document.querySelector('.msg-speak.playing')`, 1000);
-      check("Test voice reports successful playback", !!testVoice || !!playing, testVoice ? testVoice.slice(-200) : playing ? ".msg-speak.playing" : "no success status or playing state (autoplay may be blocked)");
+      const testVoice = await waitFor(`(()=>{const s=document.querySelector('.voice-test-status'); return s && s.textContent.trim()==='Sample played.' ? s.textContent.trim() : null})()`, 20000);
+      const testBtn = await evaluate(`(()=>{const b=document.querySelector('.voice-test'); return b ? {text:b.textContent.trim(),disabled:b.disabled} : null})()`);
+      check("Test voice plays a sample to completion", testVoice === "Sample played." && testBtn && !testBtn.disabled, `status ${testVoice || "not played"}; button ${JSON.stringify(testBtn)}`);
       await click(".set-close");
     } catch (e) { check("Voice settings interaction", false, e.message); }
+
+    async function reloadReady() {
+      await send("Page.reload", { ignoreCache: true });
+      return await waitFor('document.readyState === "complete" && window.__appReady === true', 25000);
+    }
+    async function postVoiceConfig(patch) {
+      await fetch(`${BASE}/api/voice/config`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+    }
+
+    // Exercise automatic speech for a new assistant message delivered over the live socket.
+    if (config) {
+      const originalAutoSpeak = !!config.autoSpeak;
+      try {
+        await postVoiceConfig({ autoSpeak: true });
+        if (!(await reloadReady())) throw new Error("app ready timeout after enabling autoSpeak");
+        await click("#input"); // real user gesture, as in normal app use
+        const activeBot = await evaluate(`document.querySelector('.bot-row.active')?.dataset.bot || null`);
+        if (!activeBot) throw new Error("no active bot in isolated page");
+        const injected = await evaluate(`(()=>{const list=window.__voiceTestSockets||[]; const s=[...list].reverse().find(x=>x.readyState===1); if(!s)return 'no open socket'; s.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({kind:'bot-event',botId:${JSON.stringify(activeBot)},type:'message',message:{id:'m_voice_autospeak_${Date.now()}',role:'assistant',text:'Auto speak is working.'}})})); return 'sent';})()`);
+        const started = await waitFor("document.querySelector('.msg-speak.playing')", 10000);
+        const shown = await waitFor(`document.body.innerText.includes('Auto speak is working.')`, 3000);
+        const b = await evaluate(`(()=>{const e=document.querySelector('.msg-speak.playing');if(!e)return null;const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+        if (b) for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: b.x, y: b.y, button: "left", clickCount: 1 });
+        const stopped = await waitFor("!document.querySelector('.msg-speak.playing')", 4000);
+        check("Read replies aloud speaks a new assistant message", injected === "sent" && !!started && !!shown && !!stopped, `socket ${injected}; playing ${!!started}; message ${!!shown}; stopped ${!!stopped}`);
+      } catch (e) {
+        check("Read replies aloud speaks a new assistant message", false, e.message);
+      } finally {
+        await postVoiceConfig({ autoSpeak: originalAutoSpeak }).catch(() => {});
+        await reloadReady().catch(() => {});
+      }
+    } else check("Read replies aloud speaks a new assistant message", false, "config unavailable", true);
 
     // Exercise reply speech using the app's debug seed helper and actual CDP clicks.
     try {
@@ -247,28 +280,42 @@ async function main() {
     } catch (e) { check("Assistant speech starts and second click stops playback", false, e.message); }
 
     if (process.env.VOICE_TEST_WAV && config?.hasGroqKey) {
+      const expected = process.env.VOICE_TEST_EXPECT || "quick brown fox jumps over the lazy dog voice input working";
+      const originalAutoSend = !!config.autoSend;
       try {
+        await postVoiceConfig({ autoSend: false });
+        if (!(await reloadReady())) throw new Error("app ready timeout after disabling autoSend");
+        const beforeOff = await evaluate("document.querySelectorAll('.block.me .bubble').length");
         await click("#btn-mic");
         const recording = await waitFor("document.querySelector('#btn-mic.recording')", 3000);
         await sleep(2800);
         await click("#btn-mic");
-        const transcript = await waitFor(`(()=>{const value=document.querySelector('#input')?.value||''; const bubbles=[...document.querySelectorAll('.block.me .bubble')].map(x=>x.textContent).join(' '); const text=value+' '+bubbles; return ${JSON.stringify(process.env.VOICE_TEST_EXPECT || "quick brown fox jumps over the lazy dog voice input working")}.split(/\\s+/).filter(w=>w.length>2&&text.toLowerCase().includes(w.toLowerCase())).length>=3?{value,bubbles}:null})()`, 20000);
-        const found = matchesKeywords(`${transcript?.value || ""} ${transcript?.bubbles || ""}`);
+        const transcript = await waitFor(`(()=>{const value=document.querySelector('#input')?.value||''; const count=document.querySelectorAll('.block.me .bubble').length; return ${JSON.stringify(expected)}.split(/\\s+/).filter(w=>w.length>2&&value.toLowerCase().includes(w.toLowerCase())).length>=3?{value,count}:null})()`, 20000);
+        const found = matchesKeywords(transcript?.value || "");
         check("Mic click records and transcribes expected speech", !!recording && !!transcript && found.pass, `recording ${!!recording}; matched ${found.hits.length} expected keywords: ${found.hits.join(", ")}`);
-        const latest = (await json("/api/voice/config")).body;
-        if (!latest?.autoSend) {
-          const value = transcript?.value || "";
-          check("Dictation is inserted before send when autoSend is off", !!value && found.pass, `input contains ${value.length} chars`);
-          if (value) {
-            await click("#btn-send");
-            const sent = await waitFor(`(()=>{const t=[...document.querySelectorAll('.block.me .bubble')].map(x=>x.textContent).join(' ');return t||null})()`, 5000);
-            check("Send button sends the dictated transcript", !!sent && matchesKeywords(sent).pass, String(sent || "no user bubble").slice(-180));
-          }
-        } else {
-          const sent = await waitFor(`(()=>{const t=[...document.querySelectorAll('.block.me .bubble')].map(x=>x.textContent).join(' ');return ${JSON.stringify(process.env.VOICE_TEST_EXPECT || "quick brown fox jumps over the lazy dog voice input working")}.split(/\\s+/).filter(w=>w.length>2&&t.toLowerCase().includes(w.toLowerCase())).length>=3?t:null})()`, 5000);
-          check("autoSend submits the dictated transcript", !!sent && matchesKeywords(sent).pass, String(sent || "no matching user bubble").slice(-180));
+        const value = transcript?.value || "";
+        const unchanged = transcript && transcript.count === beforeOff;
+        check("Dictation is inserted before send when autoSend is off", !!value && found.pass && !!unchanged, `input contains ${value.length} chars; bubbles ${transcript?.count ?? "?"} (before ${beforeOff})`);
+        if (value) {
+          await click("#btn-send");
+          const sent = await waitFor(`(()=>{const b=[...document.querySelectorAll('.block.me .bubble')]; if(b.length<=${beforeOff})return null; return b[b.length-1].textContent||null})()`, 5000);
+          check("Send button sends the dictated transcript", !!sent && matchesKeywords(sent).pass, String(sent || "no new user bubble").slice(-180));
         }
-      } catch (e) { check("Mic click records and transcribes expected speech", false, e.message); }
+        await postVoiceConfig({ autoSend: true });
+        if (!(await reloadReady())) throw new Error("app ready timeout after enabling autoSend");
+        const beforeOn = await evaluate("document.querySelectorAll('.block.me .bubble').length");
+        await click("#btn-mic");
+        const recording2 = await waitFor("document.querySelector('#btn-mic.recording')", 3000);
+        await sleep(2800);
+        await click("#btn-mic");
+        const autoSent = await waitFor(`(()=>{const b=[...document.querySelectorAll('.block.me .bubble')]; if(b.length<=${beforeOn})return null; const t=b[b.length-1].textContent||''; return ${JSON.stringify(expected)}.split(/\\s+/).filter(w=>w.length>2&&t.toLowerCase().includes(w.toLowerCase())).length>=3?{text:t,count:b.length}:null})()`, 20000);
+        check("autoSend submits the dictated transcript", !!recording2 && !!autoSent && matchesKeywords(autoSent.text).pass, `recording ${!!recording2}; bubbles ${autoSent?.count ?? "?"} (before ${beforeOn}); ${String(autoSent?.text || "no new matching user bubble").slice(-180)}`);
+      } catch (e) {
+        check("Mic click records and transcribes expected speech", false, e.message);
+      } finally {
+        await postVoiceConfig({ autoSend: originalAutoSend }).catch(() => {});
+        await reloadReady().catch(() => {});
+      }
     } else check("Mic recording and transcription UI flow", false, "requires VOICE_TEST_WAV and configured Groq key", true);
   } catch (e) {
     check("Isolated Chromium GUI flow", false, e.stack || e.message);
