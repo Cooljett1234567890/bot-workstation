@@ -36,11 +36,6 @@
     "category": "DeveloperTool",
     "shortDescription": "Bot workstation shell",
     "longDescription": "A bot registry and shell: many isolated bots over one shared laptop.",
-    "linux": {
-      "appimage": {
-        "bundleMediaFramework": true
-      }
-    },
     "macOS": {
       "entitlements": "Entitlements.plist"
     }
