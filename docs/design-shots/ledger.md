@@ -367,3 +367,12 @@ _GC- round 84 shot `round-84-groups.png`; judges dispatched r84._
 | LIVE-005 | 85 | Web driver `emit` captured stale closure: now dynamic `ctx.emit`; composer send opens/focuses Chromium and posts in-thread notice | closed |
 
 _Live check `tools/live-check.mjs`: 22/22 passed at 05:0xZ; cited `round-85-muse-browser.png`._
+## Muse live view (round 86, Jett live report)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| LIVE-006 | 86 | Muse cannot be iframed (`x-frame-options: SAMEORIGIN` + CSP `frame-ancestors 'self'`): Browser pane now shows a CDP screencast JPEG live view with no DOM reads/injection; dedicated Chromium exposes a DevTools port via `DevToolsActivePort` | closed |
+| LIVE-007 | 86 | Dedicated window occluded behind the app froze paints (typing not shown, message only visible after focusing real Muse tab): launch flags disable occlusion/background throttling; `Page.bringToFront` + focus emulation + device metrics override; old flag versions auto-relaunch | closed |
+| LIVE-008 | 86 | Input forwarding: mouse click/key/wheel/paste map from the `<img>` rect to Muse coords; `%%` test keys visibly rendered in Muse composer within 608 ms (646 diff pixels) and cleared; wheel repaints | closed |
+| LIVE-009 | 86 | `tools/live-check.mjs` browser assertions replaced with live-frame, non-blank pixels, click, typing latency, wheel, cleanup and Open-window checks: **26/26 pass at 05:38Z**, 0 exceptions/console errors/failed HTTP | closed |
+
+_Open: screencast frames stop arriving in `/tmp/probe-input2` after the live-check Open-window test (0 vs ~200 frames; direct CDP override 664×718→447×696 confirmed) — fix in next commit. Cited `round-86-muse-live.png`._
