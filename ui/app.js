@@ -34,7 +34,12 @@ const S = {
   queues: {},
   notifications: [],
   notifOpen: false,
+  voice: { hasGroqKey: false, keySource: null, sttModel: "whisper-large-v3-turbo", ttsProvider: "edge-tts", voice: "", rate: "+0%", autoSpeak: false, autoSend: false, voices: [], rates: ["-15%", "-10%", "-5%", "+0%", "+5%", "+10%", "+15%"] },
 };
+let recorder = null, recordingStarted = 0, recordingChunks = [], cancelRecording = false;
+let activeSpeech = null;
+const messageSpeechKeys = new WeakMap();
+let nextSpeechKey = 0;
 
 // Distinct avatar per bot: a deterministic colour + glyph pair derived from the bot
 // id, so no two bots look alike and nothing is a letter placeholder. Bots can still
@@ -195,13 +200,18 @@ function onBotEvent(ev) {
     case "assistant_done":
       finishStream(ev.messageId);
       break;
-    case "message":
-      addMessage(ev.message);
+    case "message": {
+      const row = addMessage(ev.message);
+      if (S.voice.autoSpeak && ev.message?.role === "assistant" && String(ev.message.text || "").trim()) {
+        const button = row?.querySelector(".msg-speak");
+        if (button) speakMessage(ev.message, button);
+      }
       if (ev.message.role === "assistant") {
         S.routines = [{ label: ev.message.text.slice(0, 46) || "reply", at: Date.now() }, ...S.routines].slice(0, 12);
         renderRoutines();
       }
       break;
+    }
   }
   renderHead();
 }
@@ -632,7 +642,16 @@ function addMessage(m, live = true) {
     bubble.prepend(note);
   }
   bubble.title = `${m.role === "user" ? "you" : b?.name || "bot"} · ${new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-  wrap.dataset.mid = m.id;
+  wrap.dataset.mid = m.id || "";
+  if (m.role === "assistant" && String(m.text || "").trim()) {
+    const speak = el("button", "msg-speak");
+    speak.type = "button";
+    speak.title = "Read aloud";
+    speak.setAttribute("aria-label", "Read aloud");
+    speak.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6v4h2.7L8.5 13V3L5.2 6z"/><path d="M11 5.2a4 4 0 0 1 0 5.6M12.8 3.4a6.6 6.6 0 0 1 0 9.2"/></svg>';
+    speak.onclick = () => speakMessage(m, speak);
+    wrap.querySelector(".msg-body").appendChild(speak);
+  }
   t.appendChild(wrap);
   if (live) {
     S.messages.push(m);
@@ -938,6 +957,79 @@ async function submit() {
 function autosize(ta) {
   ta.style.height = "auto";
   ta.style.height = `${Math.min(ta.scrollHeight, 180)}px`;
+}
+
+async function toggleRecording() {
+  const button = $("#btn-mic");
+  if (recorder?.state === "recording") { recorder.stop(); return; }
+  if (!S.voice.hasGroqKey) {
+    toast("Add a Groq API key in Settings → Voice to use dictation.");
+    openSettings("Voice");
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Audio recording is not supported in this browser.", "err"); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const preferred = ["audio/webm;codecs=opus", "audio/webm"].find((type) => MediaRecorder.isTypeSupported?.(type));
+    const rec = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
+    recorder = rec; recordingStarted = Date.now(); recordingChunks = []; cancelRecording = false;
+    rec.ondataavailable = (e) => { if (e.data?.size) recordingChunks.push(e.data); };
+    rec.onstop = async () => {
+      button.classList.remove("recording"); button.setAttribute("aria-pressed", "false"); button.title = "Voice input";
+      stream.getTracks().forEach((track) => track.stop());
+      if (recorder === rec) recorder = null;
+      if (cancelRecording) { recordingChunks = []; return; }
+      const blob = new Blob(recordingChunks, { type: rec.mimeType || "audio/webm" }); recordingChunks = [];
+      if (Date.now() - recordingStarted < 250 || !blob.size) { toast("Recording too short", "err"); return; }
+      button.classList.add("transcribing"); button.disabled = true; button.title = "Transcribing…";
+      try {
+        const res = await fetch("/api/voice/transcribe", { method: "POST", headers: { "content-type": blob.type || "audio/webm" }, body: blob });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `${res.status}`);
+        const input = $("#input"), text = String(data.text || "").trim();
+        if (!text) throw new Error("No speech was recognized.");
+        input.value = `${input.value.trimEnd()}${input.value.trim() ? " " : ""}${text}`; input.dispatchEvent(new Event("input", { bubbles: true })); input.focus();
+        if (S.voice.autoSend) submit(); else toast("Transcribed.");
+      } catch (err) { toast(`Transcription failed: ${safeVoiceError(err)}`, "err"); }
+      finally { button.classList.remove("transcribing"); button.disabled = false; button.title = "Voice input"; stream.getTracks().forEach((track) => track.stop()); }
+    };
+    rec.start(); button.classList.add("recording"); button.setAttribute("aria-pressed", "true"); button.title = "Stop recording";
+    toast("Recording… click the mic again to stop");
+  } catch (err) {
+    const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+    toast(denied ? "Microphone permission was denied. Allow microphone access and try again." : `Could not start recording: ${safeVoiceError(err)}`, "err");
+  }
+}
+
+function safeVoiceError(err) { return String(err?.message || "unknown error").replace(/[\r\n]/g, " ").slice(0, 180); }
+
+function stopSpeech() {
+  if (!activeSpeech) return;
+  activeSpeech.audio?.pause();
+  if (activeSpeech.audio) activeSpeech.audio.src = "";
+  if (activeSpeech.url) URL.revokeObjectURL(activeSpeech.url);
+  activeSpeech.button?.classList.remove("loading", "playing");
+  activeSpeech = null;
+}
+
+async function speakMessage(m, button) {
+  if (!messageSpeechKeys.has(m)) messageSpeechKeys.set(m, m.id || `message-${++nextSpeechKey}`);
+  const key = messageSpeechKeys.get(m);
+  if (activeSpeech?.key === key) { stopSpeech(); return; }
+  stopSpeech();
+  const state = { key, button, url: null, audio: null };
+  activeSpeech = state; button.classList.add("loading");
+  try {
+    const res = await fetch("/api/voice/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: m.text, voice: S.voice.voice, rate: S.voice.rate }) });
+    if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || `${res.status}`); }
+    state.url = URL.createObjectURL(await res.blob());
+    if (activeSpeech !== state) { URL.revokeObjectURL(state.url); return; }
+    state.audio = new Audio(state.url);
+    state.audio.onended = () => { if (activeSpeech === state) stopSpeech(); };
+    state.audio.onerror = () => { if (activeSpeech === state) { stopSpeech(); toast("Could not play audio.", "err"); } };
+    button.classList.remove("loading"); button.classList.add("playing");
+    await state.audio.play();
+  } catch (err) { if (activeSpeech === state) stopSpeech(); toast(`Voice playback failed: ${safeVoiceError(err)}`, "err"); }
 }
 
 // ── right panel ───────────────────────────────────────────────────────
@@ -1293,6 +1385,7 @@ async function boot() {
   connect();
   bindChrome();
   ensureAuxUi();
+  api("/api/voice/config").then((voice) => { S.voice = { ...S.voice, ...voice }; }).catch(() => {});
   const [{ bots }, { drivers }, { lanes }] = await Promise.all([api("/api/bots"), api("/api/drivers"), api("/api/lanes")]);
   S.drivers = drivers;
   S.lanes = lanes;
@@ -1341,7 +1434,7 @@ function bindChrome() {
     });
   }
   $("#btn-attach").onclick = () => toast("Attach: drop a file path into the message for now.");
-  $("#btn-mic")?.addEventListener("click", () => toast("Voice input coming soon."));
+  $("#btn-mic")?.addEventListener("click", toggleRecording);
   $("#foot-add-btn")?.addEventListener("click", () => openAddBot());
   $("#foot-label")?.addEventListener("click", () => openSettings());
   $("#foot-menu-btn")?.addEventListener("click", () => {
@@ -1376,6 +1469,7 @@ function bindChrome() {
   document.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (e.key === "Escape") {
+      if (recorder?.state === "recording") { cancelRecording = true; recorder.stop(); }
       closeModal();
       window.__closePlugins?.();
       closeNotifications();
@@ -2124,7 +2218,7 @@ async function openBotEditor(botId) {
 }
 
 // ── settings ──────────────────────────────────────────────────────────
-function openSettings() {
+function openSettings(initialTab = "Computer") {
   const ic = (d) => `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const icons = {
     general: ic('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'),
@@ -2135,10 +2229,11 @@ function openSettings() {
     vault: ic('<rect x="3.2" y="3.2" width="17.6" height="17.6" rx="2.2"/><rect x="7.4" y="7.4" width="9.2" height="9.2" rx="1"/><path d="M10.2 12h3.6M12 10.2v3.6"/>'),
     usage: ic('<path d="M4.2 19.5V14.5M9.4 19.5V8.6M14.6 19.5V11.2M19.8 19.5V4.5"/>'),
     updates: ic('<path d="M12 13v8M9 17l3 3 3-3"/><path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24"/>'),
+    voice: ic('<rect x="5" y="2" width="6" height="12" rx="3"/><path d="M3 9a5 5 0 0 0 10 0M8 14v3m-3 0h6"/>'),
   };
   const navItems = [
     ["General", "general"], ["Texting", "texting"], ["Connected apps", "apps"],
-    ["Computer", "computer"], ["Permissions", "permissions"], ["Vault", "vault"],
+    ["Computer", "computer"], ["Voice", "voice"], ["Permissions", "permissions"], ["Vault", "vault"],
     ["Usage & billing", "usage"], ["Updates", "updates"],
   ];
   const card = (inner, cls = "") => `<div class="set-card ${cls}">${inner}</div>`;
@@ -2199,6 +2294,49 @@ function openSettings() {
         sw.onclick = () => sw.classList.toggle("on");
       });
     },
+    Voice: async (r) => {
+      r.innerHTML = `<div class="set-title">Voice</div><div class="set-card set-pad"><b>Speech to text</b><p>Model: whisper-large-v3-turbo · Groq free tier</p><p class="voice-key-status">Checking Groq API key…</p><div class="voice-key-row"><input class="voice-key-input" type="password" autocomplete="new-password" placeholder="gsk_…" aria-label="Groq API key"><button class="set-btn voice-save-key">Save key</button><button class="set-btn voice-clear-key">Clear key</button></div></div><div class="set-card set-pad voice-output"><b>Voice output</b><p>Provider: Microsoft Edge TTS</p><label class="voice-field"><span>Voice</span><select class="voice-select voice-choice" aria-label="Voice"></select></label><label class="voice-field"><span>Rate</span><select class="voice-select voice-rate" aria-label="Rate"></select></label><div class="voice-test-row"><button class="set-btn voice-test">Test voice</button><span class="voice-test-status" aria-live="polite"></span></div><div class="set-trow voice-toggle"><div><b>Read replies aloud</b></div><button class="set-switch voice-autospeak" aria-label="Read replies aloud"><span></span></button></div><div class="set-trow voice-toggle"><div><b>Send after dictation</b></div><button class="set-switch voice-autosend" aria-label="Send after dictation"><span></span></button></div></div>`;
+      let cfg = S.voice;
+      try { cfg = { ...S.voice, ...await api("/api/voice/config") }; S.voice = cfg; } catch {}
+      const status = r.querySelector(".voice-key-status");
+      const keyInput = r.querySelector(".voice-key-input");
+      const clear = r.querySelector(".voice-clear-key");
+      const paintKey = () => { status.textContent = S.voice.hasGroqKey ? `Groq API key configured · source: ${S.voice.keySource || "unknown"}` : "No Groq API key configured. Add a free key from console.groq.com to enable dictation."; status.classList.toggle("warning", !S.voice.hasGroqKey); clear.hidden = !S.voice.hasGroqKey; };
+      const apply = async (patch) => {
+        const previous = S.voice;
+        S.voice = { ...S.voice, ...patch, ...(patch.clearGroqKey ? { hasGroqKey: false, keySource: null } : {}) };
+        try { const next = await api("/api/voice/config", { method: "POST", body: patch }); S.voice = { ...S.voice, ...next }; return next; }
+        catch (err) { S.voice = previous; throw err; }
+      };
+      paintKey();
+      r.querySelector(".voice-save-key").onclick = async () => {
+        const key = keyInput.value.trim(); if (!key) { toast("Enter a Groq API key first.", "err"); return; }
+        try { await apply({ groqApiKey: key }); keyInput.value = ""; paintKey(); toast("Groq API key saved."); }
+        catch (e) { toast(`Could not save key: ${safeVoiceError(e)}`, "err"); }
+      };
+      clear.onclick = async () => { try { await apply({ clearGroqKey: true }); paintKey(); toast("Groq API key cleared."); } catch (e) { toast(`Could not clear key: ${safeVoiceError(e)}`, "err"); } };
+      const voices = r.querySelector(".voice-choice");
+      voices.innerHTML = (cfg.voices || []).map((v) => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.label || v.id)}</option>`).join("");
+      voices.value = cfg.voice || voices.options[0]?.value || "";
+      const rates = r.querySelector(".voice-rate");
+      rates.innerHTML = (cfg.rates || S.voice.rates).map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join(""); rates.value = cfg.rate || "+0%";
+      for (const [selector, key] of [[".voice-autospeak", "autoSpeak"], [".voice-autosend", "autoSend"]]) {
+        const sw = r.querySelector(selector); sw.classList.toggle("on", !!cfg[key]);
+        sw.onclick = async () => { const value = !sw.classList.contains("on"); sw.classList.toggle("on", value); try { await apply({ [key]: value }); } catch (e) { sw.classList.toggle("on", !value); toast(`Could not update voice settings: ${safeVoiceError(e)}`, "err"); } };
+      }
+      for (const [select, key] of [[voices, "voice"], [rates, "rate"]]) select.onchange = async () => { try { await apply({ [key]: select.value }); } catch (e) { toast(`Could not update voice settings: ${safeVoiceError(e)}`, "err"); } };
+      r.querySelector(".voice-test").onclick = async (e) => {
+        const btn = e.currentTarget, label = r.querySelector(".voice-test-status"); btn.disabled = true; btn.textContent = "Generating…";
+        try {
+          const res = await fetch("/api/voice/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Hello — this is how I will read replies.", voice: S.voice.voice, rate: S.voice.rate }) });
+          if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || `${res.status}`); }
+          stopSpeech(); const url = URL.createObjectURL(await res.blob()), audio = new Audio(url); label.textContent = "Playing sample…";
+          audio.onended = () => { URL.revokeObjectURL(url); label.textContent = "Sample played."; btn.disabled = false; btn.textContent = "Test voice"; };
+          audio.onerror = () => { URL.revokeObjectURL(url); label.textContent = ""; btn.disabled = false; btn.textContent = "Test voice"; toast("Could not play audio.", "err"); };
+          await audio.play();
+        } catch (err) { label.textContent = ""; btn.disabled = false; btn.textContent = "Test voice"; toast(`Voice test failed: ${safeVoiceError(err)}`, "err"); }
+      };
+    },
     Permissions: (r) => {
       r.innerHTML = `<div class="set-title">Permissions</div>`;
       if (!S.active) { r.innerHTML += card(`<div class="set-pad"><p>Select a bot to see its computer-use permissions.</p></div>`); return; }
@@ -2242,7 +2380,7 @@ function openSettings() {
   close.setAttribute("aria-label", "Close settings");
   close.onclick = closeModal;
   main.appendChild(close);
-  let cur = "Computer";
+  let cur = initialTab;
   const select = (label) => {
     cur = label;
     [...nav.children].forEach((b) => b.classList.toggle("active", b.dataset.label === label));
