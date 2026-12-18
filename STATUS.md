@@ -164,7 +164,11 @@ overridden to 1280×728 in `tools/shoot.mjs`. Probes on r71 match REF-12 within
 1 px (cards y119–182 / 226–338 / 382–428 / 472–637; rows 246–254, 262–273,
 295–303, 311–322, 401–409, 492–501, 508–519, 523–534, 542–551, 578–586,
 594–605, 609–620; Reset pill x931–981 y585–610). Ledger ST-001…ST-008 closed,
-Open 0 cited `round-71-settings.png`. Blind judges pending on r71 pair.
+Open 0 cited `round-71-settings.png`. Judges r71: omni **10**, super-vl **10**
+(no in-scope discrepancies), capy **9** (switch track `#353535` vs REF ~`#292929`;
+Update label max 142 vs REF 93). Round-72 fixed both — track probe 41 vs REF
+40–41, switch 27×18 x954–980 y249–266 (REF same), Update label max 93 = REF 93.
+Judges pending on r72 pair.
 
 ---
 
