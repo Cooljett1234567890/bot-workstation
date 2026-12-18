@@ -33,16 +33,19 @@ fn core_entry() -> std::path::PathBuf {
 fn spawn_core() -> Option<Child> {
     let entry = core_entry();
     let port = std::env::var("BOTWS_PORT").unwrap_or_else(|_| "7787".into());
-    Command::new("node")
-        .arg(&entry)
+    let mut cmd = Command::new("node");
+    cmd.arg(&entry)
         .arg("--port")
         .arg(&port)
         .env("BOTWS_PORT", &port)
-        .env("BOTWS_DATA", data_dir())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()
+        .stderr(Stdio::null());
+    // Respect an explicit BOTWS_DATA (repo checkout/launcher); installed builds
+    // default to the per-user data dir.
+    if std::env::var("BOTWS_DATA").is_err() {
+        cmd.env("BOTWS_DATA", data_dir());
+    }
+    cmd.spawn().ok()
 }
 
 #[tauri::command]

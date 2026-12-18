@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Bot Workstation
+GenericName=Bot Shell
+Comment=One shell, many isolated bots on this laptop
+Exec=/home/jett/Projects/bot-workstation/launch.sh
+Icon=/home/jett/Projects/bot-workstation/src-tauri/icons/icon.png
+Terminal=false
+Categories=Development;
+Keywords=bot;bots;agent;agents;workstation;council;
+StartupNotify=true
+StartupWMClass=bot-workstation
