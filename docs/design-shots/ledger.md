@@ -399,3 +399,11 @@ _Typing intermittently renders in Muse (`TEXTAREA val:"zz" focus:true`) while th
 | LIVE-020 | 87h | Verification: **11 consecutive `live-check` runs 26/26** (k 8/8, final l 3/3, strays 0); typing 761–831 ms, diff 753–806, keys 99–420 ms, ~10 fps, 0 errors/failed HTTP | closed |
 
 _All round-87 live-view checks pass deterministically; GC- gate still awaits 2 of 3 r84 blind judges._
+
+## GC- group chat manager audit fixes (round 88, REF-12 shared design system)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| GC-007 | 88 | Modal frame hairline missing: REF-12 has a 1px lighter outline on all four edges (≈33–35 luma vs 17 fill); `.set-modal` now carries `inset 0 0 0 1px #212121` (measured x258/x1021 33, top y68 33, bottom y661 33) | closed |
+| GC-008 | 88 | Left-nav rail divider missing: REF-12 has a full-height 1px separator at x≈426 (peak 23 luma vs 17 fill); `.set-modal` background gradient at left 168px gives x426 = 23 across the modal height | closed |
+
+_Shots `docs/design-shots/round-88-groups.png` and `round-88-settings.png`; r88 judges dispatched._
