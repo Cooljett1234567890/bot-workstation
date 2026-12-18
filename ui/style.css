@@ -1336,3 +1336,46 @@ body.ed-light .ed-collapse { color: #8d8d8d; }
 body.ed-light .ed-collapse svg { width: 14px; height: 14px; }
 body.ed-light .ed-routines { margin-top: 207px; }
 body.ed-light .ed-routines button { padding: 0 10px; font-size: 12.2px; letter-spacing: -.1px; }
+
+/* round-78: ED- geometry pass 3 (REF-09) */
+body.ed-light .ed-chat-name { font-size: 11.6px; letter-spacing: -.2px; position: relative; top: -1px; }
+body.ed-light .ed-bubble { margin-left: 0; font-size: 12.55px; }
+body.ed-light .ed-ask { margin-top: 3px; padding: 11px 11px 10px; }
+body.ed-light .ed-ask-title { letter-spacing: -.1px; }
+body.ed-light .ed-opt { height: 32.6px; padding-bottom: 3px; gap: 6px; }
+body.ed-light .ed-answer { margin-top: 8px; height: 28px; padding: 4px 10px 0; }
+body.ed-light .ed-composer { padding-left: 5px; }
+body.ed-light .ed-ph { margin-left: 10px; font-size: 12.8px; }
+body.ed-light .ed-foot .ed-acct { margin-top: 14px; }
+body.ed-light .ed-plug { font-size: 11.2px; }
+body.ed-light .ed-plug svg { width: 15px; height: 15px; }
+body.ed-light .ed-rhead { right: 7px; top: 7px; }
+body.ed-light .ed-caption { font-size: 11.3px; }
+body.ed-light .ed-routines button { height: 30px; font-size: 12.3px; letter-spacing: -.4px; }
+
+/* round-79: ED- geometry pass 4 (REF-09) */
+body.ed-light .ed-ask { padding-bottom: 11px; }
+body.ed-light .ed-ask-title { line-height: 16px; }
+body.ed-light .ed-opts { margin-top: 10px; }
+body.ed-light .ed-opt { height: 33px; padding-bottom: 2px; font-size: 12.7px; letter-spacing: .07px; }
+body.ed-light .ed-opt:first-child { height: 31px; }
+body.ed-light .ed-answer { height: 28px; margin-top: 8px; padding: 2px 10px 0; font-size: 12px; letter-spacing: .15px; }
+body.ed-light .ed-ph { margin-left: 7px; font-size: 12.3px; }
+body.ed-light .ed-foot .ed-acct { margin-top: 13px; }
+body.ed-light .ed-caption { margin-top: 5px; transform: translateX(2.5px); }
+body.ed-light .ed-routines { transform: translateX(2.5px); }
+body.ed-light .ed-routines button { width: 101px; padding: 0; letter-spacing: -.45px; }
+body.ed-light .ed-rhead { gap: 5px; }
+
+/* round-80: ED- geometry pass 5 (REF-09) */
+body.ed-light .ed-ask { padding-bottom: 9px; }
+body.ed-light .ed-opt { padding-bottom: 1px; }
+body.ed-light .ed-answer { height: 30px; padding: 0 10px; font-size: 12px; letter-spacing: .05px; box-shadow: inset 0 0 0 2px #e6e6e6; }
+body.ed-light .ed-caption { font-size: 11.2px; letter-spacing: -.05px; }
+body.ed-light .ed-routines { margin-top: 206px; }
+body.ed-light .ed-routines button { width: 102px; }
+
+/* round-81: ED- typography polish (REF-09) */
+body.ed-light .ed-opt { font-size: 12.6px; letter-spacing: .05px; }
+body.ed-light .ed-caption { font-size: 11px; }
+body.ed-light .ed-routines p { font-size: 11.9px; }
