@@ -355,3 +355,15 @@ _ED- GATED at round 81: omni 10, super-vl 10, capy 10 on r81 pair; cited `round-
 | GC-006 | 84 | Shoot step 8 forces logical 1280×728, runs `window.__demoGc()`/`__resetGc()`; real form (Name, bot chips, turn cap, Create) + Open/Delete wired to `/api/groups` | closed |
 
 _GC- round 84 shot `round-84-groups.png`; judges dispatched r84._
+
+
+## Live usability fixes (round 85, Jett live report)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| LIVE-001 | 85 | Chat cannot scroll back: `#chat-pane` bounded in 100vh grid, `.thread` `overflow-y:auto`, 10px scrollbar gutter; wheel scroll and send-while-reading verified live | closed |
+| LIVE-002 | 85 | User vs bot bubbles indistinguishable: user right-aligned `#2f4f86` with "You" label, bot left `#232323` with name + 24px avatar (dark + `body.cu-light`) | closed |
+| LIVE-003 | 85 | Muse web bot broken: `/api/bots` returns `web` from `bot.driver` fallback even without a driver instance; server parses PATCH/PUT/DELETE bodies; 3 duplicate Haley bots removed, keeper renamed **Muse** | closed |
+| LIVE-004 | 85 | Blank white Browser iframe removed: honest Muse state card (name, `muse.ai`, live pid/status, Focus/Open Muse window button wired to POST `/api/bots/:id/browser`) | closed |
+| LIVE-005 | 85 | Web driver `emit` captured stale closure: now dynamic `ctx.emit`; composer send opens/focuses Chromium and posts in-thread notice | closed |
+
+_Live check `tools/live-check.mjs`: 22/22 passed at 05:0xZ; cited `round-85-muse-browser.png`._

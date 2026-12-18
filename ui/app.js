@@ -332,6 +332,12 @@ function renderHead() {
   $("#head-sub").textContent = [TYPE_LABEL[b.type] || b.type, lane ? laneName(lane) : ""]
     .filter(Boolean).join(" · ");
   $("#head-sub").title = b.model || "";
+  const input = $("#input");
+  if (input) {
+    input.placeholder = b.type === "web"
+      ? `Open or focus ${b.name}'s browser window…`
+      : "Ask anything, delegate work, or type / for commands";
+  }
   const pill = $("#status-pill");
   pill.textContent = b.status || "idle";
   pill.className = `pill ${b.status || ""}`;
@@ -439,6 +445,20 @@ function renderAskCard(m) {
   return card;
 }
 
+window.__demoLong = (n = 64) => {
+  const now = Date.now();
+  S.messages = Array.from({ length: n }, (_, i) => ({
+    id: `long_${i}`,
+    role: i % 2 ? "assistant" : "user",
+    at: now - (n - i) * 60000,
+    text: i % 2
+      ? `Bot reply ${i}: here is a detailed update about the task, including findings, evidence and the next step so the thread is long enough to scroll.`
+      : `User message ${i}: please check this item and report back with the details.`,
+  }));
+  renderThread();
+  return { count: n };
+};
+
 window.__demoAsk = () => {
   const now = Date.now();
   S.messages = [
@@ -478,7 +498,8 @@ function renderThread() {
   const hhmm = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   t.appendChild(el("div", "thread-date", `Today ${hhmm}`));
   for (const m of S.messages) addMessage(m, false);
-  scrollBottom();
+  // Opening a bot lands on its latest message regardless of prior scroll state.
+  t.scrollTop = t.scrollHeight;
 }
 
 function emptyHtml() {
@@ -493,8 +514,26 @@ function bindEmpty() {
   if (b) b.onclick = () => openAddBot();
 }
 
+function makeMessageRow(role, meta = {}) {
+  const b = currentBot();
+  const wrap = el("div", "block " + (role === "user" ? "me" : "bot"));
+  if (role !== "user") {
+    const av = el("span", "msg-av");
+    if (b) av.innerHTML = avatarSvg(b, { size: 24, interactive: false });
+    av.setAttribute("aria-hidden", "true");
+    wrap.appendChild(av);
+  }
+  const body = el("div", "msg-body");
+  const sender = el("div", "msg-sender", role === "user" ? "You" : b?.name || "Bot");
+  const bubble = el("div", "bubble");
+  body.append(sender, bubble);
+  wrap.appendChild(body);
+  return { wrap, body, bubble };
+}
+
 function addMessage(m, live = true) {
   const t = $("#thread");
+  const wasNear = nearBottom(t);
   // the authoritative message supersedes the streaming placeholder
   if (m.role === "assistant" && streamNode) {
     streamNode.wrap.remove();
@@ -507,24 +546,26 @@ function addMessage(m, live = true) {
     wrap.dataset.mid = m.id || "";
     wrap.appendChild(renderAskCard(m));
     t.appendChild(wrap);
-    if (live) { S.messages.push(m); scrollBottom(); }
+    if (live) {
+      S.messages.push(m);
+      if (wasNear) t.scrollTop = t.scrollHeight;
+    }
     return wrap;
   }
-  const wrap = el("div", "block " + (m.role === "user" ? "me" : "bot"));
+  const role = m.role === "user" ? "user" : "bot";
+  const { wrap, bubble } = makeMessageRow(role);
   if (m.from) wrap.classList.add("dm");
-  const bubble = el("div", "bubble");
   bubble.innerHTML = renderMarkdown(m.text || "");
   if (m.from) {
     const note = el("div", "msg-from", `from ${escapeHtml(m.from)}`);
     bubble.prepend(note);
   }
   bubble.title = `${m.role === "user" ? "you" : b?.name || "bot"} · ${new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-  wrap.appendChild(bubble);
   wrap.dataset.mid = m.id;
   t.appendChild(wrap);
   if (live) {
     S.messages.push(m);
-    scrollBottom();
+    if (wasNear) t.scrollTop = t.scrollHeight;
   }
   return wrap;
 }
@@ -537,23 +578,24 @@ let streamNode = null;
 function startStream(messageId) {
   if (streamNode) return null;
   const t = $("#thread");
-  const wrap = el("div", "block bot");
-  const bubble = el("div", "bubble");
+  const wasNear = nearBottom(t);
+  const { wrap, bubble } = makeMessageRow("bot");
   bubble.textContent = "";
-  wrap.appendChild(bubble);
   wrap.dataset.stream = messageId;
   t.appendChild(wrap);
   streamNode = { wrap, bubble, text: "", id: messageId };
-  scrollBottom();
+  if (wasNear) t.scrollTop = t.scrollHeight;
   return streamNode;
 }
 function streamDelta(_id, text) {
   if (!text) return;
   if (!streamNode) startStream(_id);
   if (!streamNode) return;
+  const t = $("#thread");
+  const wasNear = nearBottom(t);
   streamNode.text += text;
   streamNode.bubble.innerHTML = renderMarkdown(streamNode.text);
-  scrollBottom();
+  if (wasNear) t.scrollTop = t.scrollHeight;
 }
 function finishStream(id) {
   if (!streamNode) return;
@@ -567,14 +609,16 @@ function finishStream(id) {
 
 function pushNotice(text, level) {
   const t = $("#thread");
+  const wasNear = nearBottom(t);
   const n = el("div", `status-line ${level === "error" ? "err" : level === "warn" ? "" : "ok"}`, text);
   n.style.margin = "0 0 12px";
   t.appendChild(n);
-  scrollBottom();
+  if (wasNear) t.scrollTop = t.scrollHeight;
 }
 
 function addToolCard(ev) {
   const t = $("#thread");
+  const wasNear = nearBottom(t);
   if (ev.state === "start") {
     const d = el("details", "tool-card");
     d.open = false;
@@ -582,7 +626,7 @@ function addToolCard(ev) {
     d.innerHTML = `<summary><span class="cc-badge">tool</span><b>${escapeHtml(ev.name || "tool")}</b></summary>
       <div class="tool-body">${escapeHtml(pretty(ev.input))}</div>`;
     t.appendChild(d);
-    scrollBottom();
+    if (wasNear) t.scrollTop = t.scrollHeight;
     return;
   }
   const d = t.querySelector(`details[data-tool="${CSS.escape(ev.id || ev.name)}"]`);
@@ -595,7 +639,7 @@ function addToolCard(ev) {
     d2.innerHTML = `<summary><span class="cc-badge">tool</span><b>${escapeHtml(ev.name || "tool")} · done</b></summary>
       <div class="tool-body">${escapeHtml(ev.output || "")}</div>`;
     t.appendChild(d2);
-    scrollBottom();
+    if (wasNear) t.scrollTop = t.scrollHeight;
   }
 }
 
@@ -627,6 +671,7 @@ function setLanePreview(ev) {
 
 function addComputerCard(ev, lane) {
   const t = $("#thread");
+  const wasNear = nearBottom(t);
   const card = el("div", "comp-card");
   const cls = lane === "Obscura" ? "browser" : lane === "Chrome" ? "chrome" : "";
   card.innerHTML = `
@@ -641,7 +686,7 @@ function addComputerCard(ev, lane) {
   t.appendChild(card);
   card.querySelector("[data-open-shot]")?.addEventListener("click", (e) => window.open(e.target.dataset.openShot, "_blank"));
   card.querySelector("[data-take-control]").onclick = () => takeControl(lane);
-  scrollBottom();
+  if (wasNear) t.scrollTop = t.scrollHeight;
 }
 
 function takeControl(lane) {
@@ -664,9 +709,16 @@ function renderRoutines() {
   }
 }
 
-function scrollBottom() {
+// True when the reader is already at (or within ~2 lines of) the bottom, captured
+// BEFORE an append so streaming and live events never yank them out of history.
+function nearBottom(t) {
+  if (!t) return true;
+  return t.scrollHeight - t.scrollTop - t.clientHeight < 56;
+}
+function scrollBottom(force = false) {
   const t = $("#thread");
-  t.scrollTop = t.scrollHeight;
+  if (!t) return;
+  if (force || nearBottom(t)) t.scrollTop = t.scrollHeight;
 }
 
 // ── composer ──────────────────────────────────────────────────────────
@@ -757,35 +809,80 @@ function workspacePath(botId) {
 
 async function loadWebPane() {
   const b = currentBot();
+  const title = $("#web-title");
   const note = $("#web-note");
-  const frame = $("#web-frame");
+  const url = $("#web-url");
+  const statusRow = $("#web-status-row");
+  const status = $("#web-status");
+  const dot = $("#web-dot");
   const actions = $("#web-actions");
+  const btn = $("#web-dedicated");
   if (!b?.web?.url) {
-    note.textContent = "Web bot pane. Pick a web bot to load its page.";
-    frame.removeAttribute("src");
-    actions.style.display = "none";
+    title.textContent = "Browser";
+    note.textContent = b
+      ? `${b.name} is a ${b.type === "api-pi" ? "API" : b.type} bot — it has no dedicated browser window of its own.`
+      : "Pick a web bot to open its browser window.";
+    url.hidden = true;
+    statusRow.hidden = true;
+    actions.hidden = true;
     return;
   }
-  actions.style.display = "flex";
-  note.textContent = `${b.name} — ${b.web.url}. A web bot is a window, not an agent the app can message. Nothing is scraped or injected.`;
-  $("#web-dedicated").onclick = async () => {
-    const r = await api(`/api/bots/${b.id}/browser`, { body: {} });
-    toast(r.ok ? `Opened a dedicated Chromium profile for ${b.name}` : r.error, r.ok ? "" : "err");
+  const host = (() => { try { return new URL(b.web.url).hostname.replace(/^www\./, ""); } catch { return b.web.url; } })();
+  title.textContent = b.name;
+  note.textContent = `${b.name} runs in its own Chromium window so your login stays private. This app never reads, scrapes or injects into the page.`;
+  url.hidden = false;
+  url.textContent = host;
+  actions.hidden = false;
+  btn.textContent = `Open ${b.name} window`;
+
+  const paint = (st) => {
+    if (S.active !== b.id) return;
+    const running = st?.profile?.running === true;
+    const pid = st?.profile?.pid;
+    statusRow.hidden = false;
+    dot.classList.toggle("on", running);
+    status.textContent = running ? `${b.name} is open in its own window${pid ? ` · pid ${pid}` : ""}` : `${b.name} window is closed`;
+    btn.textContent = running ? `Focus ${b.name} window` : `Open ${b.name} window`;
+    btn.dataset.running = running ? "1" : "";
   };
-  $("#web-embedded").onclick = () => {
-    frame.dataset.url = "";
-    frame.src = b.web.url;
-  };
-  // Some sites (muse.ai today) refuse non-browser engines; say so instead of showing a blank pane.
   try {
     const st = await api(`/api/bots/${b.id}/browser`);
-    if (st.known && !st.embeddable) {
-      note.textContent = `${b.name}: ${st.reason} Use "Open in dedicated profile" — same login, separate Chromium profile.`;
-      actions.style.display = "flex";
-    }
-  } catch {}
-}
+    paint(st);
+  } catch {
+    if (S.active === b.id) { statusRow.hidden = false; status.textContent = "Could not read window status"; }
+  }
 
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      const r = await api(`/api/bots/${b.id}/browser`, { body: {} });
+      if (!r.ok) {
+        toast(`Could not open ${b.name}: ${r.error || "Chromium failed to start"}`, "err");
+        if (S.active === b.id) {
+          statusRow.hidden = false;
+          dot.classList.remove("on");
+          status.textContent = `Could not open ${b.name}: ${r.error || "Chromium failed to start"}`;
+        }
+        return;
+      }
+      const st = await api(`/api/bots/${b.id}/browser`).catch(() => null);
+      const focused = r.alreadyRunning;
+      if (S.active === b.id) {
+        paint(st || { profile: { running: true, pid: r.pid } });
+        status.textContent = focused
+          ? `Focused ${b.name}'s open window (${host})`
+          : `Opened ${b.name} in a dedicated Chromium window (${host})`;
+        btn.textContent = `Focus ${b.name} window`;
+      }
+      toast(focused ? `Focused ${b.name}'s window` : `Opened ${b.name} in a dedicated window`);
+    } catch (e) {
+      toast(`Could not open ${b.name}: ${e.message}`, "err");
+      pushNotice(`Could not open ${b.name}: ${e.message}`, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
 // ── boot ──────────────────────────────────────────────────────────────
 async function primeLanePreview() {
   // Only ever show a capture we have actually decoded — a broken <img> is worse

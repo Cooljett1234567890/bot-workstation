@@ -21,6 +21,7 @@ import { roster } from "./orchestrator.mjs";
 import { composioStatus, connectToolkit, startConnectFlow } from "./composio.mjs";
 import { terminalOpen, terminalWrite, terminalClose } from "./terminal.mjs";
 import { knownSite, openDedicated, profileState } from "./browser.mjs";
+import { webInfo } from "./drivers/web.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(__dirname, "..", "ui");
@@ -194,7 +195,7 @@ server.on("upgrade", (req, socket) => {
 });
 
 async function api(req, res, url) {
-  const body = req.method === "POST" ? await readBody(req) : {};
+  const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
   const p = url.pathname;
 
   // ---- bots
@@ -269,8 +270,18 @@ async function api(req, res, url) {
       return json(res, 200, { ...known, url, profile: profileState(bot.id) });
     }
     if (req.method === "POST") {
-      const r = openDedicated(bot, url, { devtoolsPort: body.devtoolsPort });
-      broadcast({ kind: "bot-event", botId: bot.id, type: "notice", text: `opened ${url} in a dedicated Chromium profile`, level: "info" });
+      const r = await openDedicated(bot, url, { devtoolsPort: body.devtoolsPort });
+      broadcast({
+        kind: "bot-event",
+        botId: bot.id,
+        type: "notice",
+        text: r.ok
+          ? r.alreadyRunning
+            ? `Focused ${bot.name}'s open Chromium window (${url})`
+            : `Opened ${bot.name} in a dedicated Chromium profile (${url})`
+          : `Could not open ${bot.name}'s browser window: ${r.error}`,
+        level: r.ok ? "info" : "error",
+      });
       return json(res, 200, r);
     }
   }
@@ -382,7 +393,7 @@ function decorate(bot) {
     lastMessage: (mem?.text || disk?.text || "").slice(0, 90),
     lastMessageAt: mem?.at || disk?.at || null,
     gatewayWarning: inst?.gatewayWarning ? inst.gatewayWarning() : null,
-    web: inst?.web || null,
+    web: inst?.web || (bot.type === "web" ? webInfo(bot) : null),
     terminal: inst?.terminal || null,
   };
 }

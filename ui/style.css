@@ -1411,3 +1411,71 @@ body.ed-light .ed-routines p { font-size: 11.9px; }
 .gc-members .set-trow { height: 49px; }
 .gc-more { color: #a3a3a3; }
 .gc-actions .set-schedule { color: #9c9c9c; }
+
+/* round-85: live usability — bounded thread scroller, sticky-only-at-bottom,
+   unmistakable right-aligned user bubbles + bot labels/avatars (dark & light). */
+#app { grid-template-rows: minmax(0, 1fr); }
+#sidebar, #chat-pane, #right-panel { min-height: 0; }
+#chat-pane { height: 100%; overflow: hidden; }
+.thread {
+  min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #3d3d3d transparent;
+}
+.thread::-webkit-scrollbar { width: 10px; }
+.thread::-webkit-scrollbar-track { background: transparent; }
+.thread::-webkit-scrollbar-thumb { background: #3d3d3d; border-radius: 8px; border: 2px solid var(--bg); }
+.thread::-webkit-scrollbar-thumb:hover { background: #555; }
+
+.block.bot { align-self: flex-start; align-items: flex-start; gap: 8px; }
+.block.me { align-self: flex-end; margin-left: auto; justify-content: flex-end; }
+.msg-av {
+  width: 24px; height: 24px; flex: 0 0 auto; display: inline-grid; place-items: center;
+  margin-top: 17px;
+}
+.msg-av > svg { width: 24px; height: 24px; display: block; }
+.msg-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.block.me .msg-body { align-items: flex-end; }
+.msg-sender {
+  font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: .02em;
+  color: var(--muted); margin: 0 8px 3px;
+}
+.block.me .msg-sender { color: #9bb8ea; }
+.block.me .bubble {
+  background: #2f4f86; color: #f7f9ff; border-color: #3b5f9c;
+  border-bottom-right-radius: 7px;
+}
+.block.bot .bubble { border-bottom-left-radius: 7px; }
+body.cu-light .thread { scrollbar-color: #c9c9c9 transparent; }
+body.cu-light .thread::-webkit-scrollbar-thumb { background: #c9c9c9; border-color: #fcfcfc; }
+body.cu-light .msg-sender { color: #7b7b7b; }
+body.cu-light .block.me .msg-sender { color: #3d5f9e; }
+body.cu-light .block.me .bubble { background: #dfe9ff; color: #1c2f52; border-color: #c4d6fb; }
+body.cu-light .block.bot .bubble { background: #efefef; color: #333; }
+
+
+/* round-85b: honest web-bot Browser tab — real state panel instead of a blank iframe. */
+#pane-browser { gap: 12px; }
+.web-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  padding: 20px; border: 1px solid var(--line); border-radius: var(--r);
+  background: linear-gradient(180deg, #171717 0%, #111 100%);
+}
+.web-card-mark {
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  color: var(--fg-dim); background: var(--bg-3); border: 1px solid var(--line-strong);
+}
+.web-card-title { font-size: 16px; font-weight: 600; color: var(--fg); letter-spacing: -.01em; }
+.web-card .web-note { font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 340px; }
+.web-url {
+  font: 500 11px/1.4 ui-monospace, monospace; color: var(--fg-dim);
+  background: var(--bg-3); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px;
+}
+.web-status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-dim); }
+.web-dot { width: 7px; height: 7px; border-radius: 50%; background: #555; flex: 0 0 auto; }
+.web-dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(0, 186, 105, .14); }
+.web-card .web-actions { margin-top: 4px; display: flex; gap: 8px; }
+.web-card .btn.primary { min-height: 34px; padding: 0 14px; }
+body.cu-light .web-card { background: #fff; border-color: #dedede; }
+body.cu-light .web-card-mark { background: #f1f1f1; border-color: #d9d9d9; color: #333; }
+body.cu-light .web-card-title { color: #111; }
+body.cu-light .web-card .web-note { color: #666; }

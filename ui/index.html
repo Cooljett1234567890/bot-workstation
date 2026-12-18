@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Bot Workstation</title>
+<link rel="icon" href="data:," />
 <link rel="stylesheet" href="/tokens.css" />
 <link rel="stylesheet" href="/style.css" />
 <link rel="stylesheet" href="/vendor/xterm.css" />
@@ -162,12 +163,21 @@
         <div id="term" class="term"></div>
       </div>
       <div class="panel-pane" id="pane-browser">
-        <div class="web-note muted" id="web-note">Web bot pane.</div>
-        <div class="web-actions" id="web-actions" style="display:none;gap:8px">
-          <button class="btn" id="web-embedded">Try embedded</button>
-          <button class="btn primary" id="web-dedicated">Open in dedicated profile</button>
+        <div class="web-card" id="web-card">
+          <div class="web-card-mark" id="web-card-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4.5" y="6" width="23" height="17" rx="3"/>
+              <path d="M4.5 11h23M12.5 27h7M16 23v4"/>
+            </svg>
+          </div>
+          <div class="web-card-title" id="web-title">Browser</div>
+          <div class="web-note" id="web-note">Pick a web bot to open its browser window.</div>
+          <div class="web-url" id="web-url" hidden></div>
+          <div class="web-status" id="web-status-row" hidden><span class="web-dot" id="web-dot"></span><span id="web-status">Window closed</span></div>
+          <div class="web-actions" id="web-actions" hidden>
+            <button class="btn primary" id="web-dedicated">Open window</button>
+          </div>
         </div>
-        <div class="web-frame-wrap"><iframe id="web-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe></div>
       </div>
     </div>
   </section>
