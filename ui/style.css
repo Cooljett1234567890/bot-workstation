@@ -1479,3 +1479,121 @@ body.cu-light .web-card { background: #fff; border-color: #dedede; }
 body.cu-light .web-card-mark { background: #f1f1f1; border-color: #d9d9d9; color: #333; }
 body.cu-light .web-card-title { color: #111; }
 body.cu-light .web-card .web-note { color: #666; }
+
+/* round-86: Muse live CDP screen inside the Browser pane */
+#pane-browser {
+  padding: 10px;
+  gap: 8px;
+  overflow: hidden;
+}
+#pane-browser .web-card {
+  flex: 1;
+  min-height: 0;
+}
+.web-live {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.web-live[hidden],
+.web-card[hidden] {
+  display: none !important;
+}
+.web-live-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  min-height: 26px;
+}
+.web-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4a4a4a;
+  flex: 0 0 auto;
+}
+.web-live-dot.on {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(0, 186, 105, 0.14);
+}
+.web-live-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.web-live .btn.web-open {
+  flex: 0 0 auto;
+  min-height: 25px;
+  height: 25px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border-radius: 8px;
+  background: var(--bg-3);
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+}
+.web-live .btn.web-open:hover {
+  background: var(--bg-4);
+}
+.web-live-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0b0b;
+  outline: none;
+  cursor: default;
+}
+.web-live-screen:focus-visible {
+  border-color: var(--line-strong);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+#web-live-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  background: #0b0b0b;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.web-live-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  background: rgba(9, 9, 9, 0.8);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.web-live-overlay[hidden] {
+  display: none !important;
+}
+body.cu-light .web-live-screen {
+  border-color: #dcdcdc;
+  background: #f4f4f4;
+}
+body.cu-light .web-live-overlay {
+  background: rgba(250, 250, 250, 0.86);
+  color: #666;
+}
+body.cu-light .web-live .btn.web-open {
+  background: #fff;
+  border-color: #d4d4d4;
+  color: #111;
+}

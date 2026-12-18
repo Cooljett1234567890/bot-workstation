@@ -27,6 +27,7 @@ const S = {
   panels: { open: true, tab: "computer" },
   routines: [],
   web: null,
+  browserView: null,
   settings: JSON.parse(localStorage.getItem("botws.settings") || "{}"),
   groups: [],
   activeGroup: null,
@@ -742,9 +743,11 @@ function autosize(ta) {
 
 // ── right panel ───────────────────────────────────────────────────────
 function switchPanel(tab) {
+  const prev = S.panels.tab;
   S.panels.tab = tab;
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
   $$(".panel-pane").forEach((p) => p.classList.toggle("active", p.id === `pane-${tab}`));
+  if (prev === "browser" && tab !== "browser") closeBrowserView();
   if (tab === "terminal") ensureTerminal();
   if (tab === "browser") loadWebPane();
 }
@@ -807,50 +810,229 @@ function workspacePath(botId) {
   return null;
 }
 
+function closeBrowserView() {
+  const bv = S.browserView;
+  if (!bv) return;
+  bv.closed = true;
+  clearTimeout(bv.retry);
+  try { bv.ro?.disconnect(); } catch {}
+  try { bv.ws?.close(); } catch {}
+  S.browserView = null;
+}
+
+function browserViewSend(obj) {
+  const ws = S.browserView?.ws;
+  if (ws?.readyState === 1) {
+    try { ws.send(JSON.stringify(obj)); return true; } catch {}
+  }
+  return false;
+}
+
+const CDP_VK = {
+  Enter: 13, Backspace: 8, Tab: 9, Escape: 27, Delete: 46, Home: 36, End: 35,
+  PageUp: 33, PageDown: 34, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
+  " ": 32, Shift: 16, Control: 17, Alt: 18, Meta: 91, CapsLock: 20,
+};
+function cdpMods(e) {
+  return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+}
+function cdpKeyInfo(e) {
+  const key = e.key || "";
+  let vk = e.keyCode || CDP_VK[key] || 0;
+  if (/^[a-zA-Z]$/.test(key)) vk = key.toUpperCase().charCodeAt(0);
+  else if (/^[0-9]$/.test(key)) vk = key.charCodeAt(0);
+  const printable = key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+  return {
+    key, code: e.code || "", windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk,
+    modifiers: cdpMods(e), printable, text: printable ? key : null,
+  };
+}
+
+function bindBrowserViewInput(state, screen, img) {
+  const pt = (e) => {
+    const r = img.getBoundingClientRect();
+    const vw = state.vw || 420, vh = state.vh || 640;
+    return {
+      x: Math.max(0, Math.min(vw, (e.clientX - r.left) * (vw / Math.max(1, r.width)))),
+      y: Math.max(0, Math.min(vh, (e.clientY - r.top) * (vh / Math.max(1, r.height)))),
+    };
+  };
+  const mouseButton = (b) => (b === 1 ? "middle" : b === 2 ? "right" : b === 0 ? "left" : "none");
+  let lastMove = 0;
+  screen.oncontextmenu = (e) => e.preventDefault();
+  screen.onmousedown = (e) => {
+    e.preventDefault();
+    try { screen.focus({ preventScroll: true }); } catch { screen.focus(); }
+    const { x, y } = pt(e);
+    if (browserViewSend({ kind: "mouse", type: "mousePressed", x, y, button: mouseButton(e.button), buttons: e.buttons, clickCount: 1, modifiers: cdpMods(e) })) state.sentMouse++;
+  };
+  screen.onmouseup = (e) => {
+    e.preventDefault();
+    const { x, y } = pt(e);
+    if (browserViewSend({ kind: "mouse", type: "mouseReleased", x, y, button: mouseButton(e.button), buttons: e.buttons, clickCount: 1, modifiers: cdpMods(e) })) state.sentMouse++;
+  };
+  screen.onmousemove = (e) => {
+    const now = performance.now();
+    if (now - lastMove < 16) return;
+    lastMove = now;
+    const { x, y } = pt(e);
+    if (browserViewSend({ kind: "mouse", type: "mouseMoved", x, y, button: "none", buttons: e.buttons, modifiers: cdpMods(e) })) state.sentMouse++;
+  };
+  screen.onwheel = (e) => {
+    e.preventDefault();
+    const { x, y } = pt(e);
+    if (browserViewSend({ kind: "mouse", type: "mouseWheel", x, y, button: "none", deltaX: e.deltaX, deltaY: e.deltaY, modifiers: cdpMods(e) })) state.sentMouse++;
+  };
+  const isPaste = (e) => (e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "v" || e.key === "V");
+  screen.onkeydown = (e) => {
+    // Let the browser fire paste on this focused element; onpaste sends the
+    // clipboard text with Input.insertText instead of a Ctrl+V key sequence.
+    if (isPaste(e)) return;
+    e.preventDefault();
+    const k = cdpKeyInfo(e);
+    const msg = { kind: "key", type: "keyDown", key: k.key, code: k.code, windowsVirtualKeyCode: k.windowsVirtualKeyCode, nativeVirtualKeyCode: k.nativeVirtualKeyCode, modifiers: k.modifiers };
+    if (k.printable) { msg.text = k.text; msg.unmodifiedText = k.text; }
+    if (browserViewSend(msg)) state.sentKeys++;
+  };
+  screen.onkeyup = (e) => {
+    if (isPaste(e)) return;
+    e.preventDefault();
+    const k = cdpKeyInfo(e);
+    if (browserViewSend({ kind: "key", type: "keyUp", key: k.key, code: k.code, windowsVirtualKeyCode: k.windowsVirtualKeyCode, nativeVirtualKeyCode: k.nativeVirtualKeyCode, modifiers: k.modifiers })) state.sentKeys++;
+  };
+  screen.onpaste = (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData || globalThis.clipboardData)?.getData("text") || "";
+    if (text && browserViewSend({ kind: "insertText", text })) state.sentPaste++;
+  };
+  screen.ondragstart = (e) => e.preventDefault();
+}
+
+function connectBrowserView(b, host, btn) {
+  const screen = $("#web-live-screen");
+  const img = $("#web-live-img");
+  const overlay = $("#web-live-overlay");
+  const overlayText = $("#web-live-overlay-text");
+  const liveStatus = $("#web-live-status");
+  const liveDot = $("#web-live-dot");
+  const cur = S.browserView;
+  if (cur && cur.botId === b.id && cur.ws && (cur.ws.readyState === 0 || cur.ws.readyState === 1)) {
+    cur.btn = btn;
+    return;
+  }
+  closeBrowserView();
+  const vw = Math.max(200, Math.round(screen.clientWidth || 420));
+  const vh = Math.max(200, Math.round(screen.clientHeight || 640));
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/api/bots/${encodeURIComponent(b.id)}/browser/view?w=${vw}&h=${vh}`);
+  const state = {
+    botId: b.id, ws, vw, vh, frames: 0, sentMouse: 0, sentKeys: 0, sentPaste: 0,
+    retry: null, ro: null, closed: false, fatal: false, live: false, host, btn,
+  };
+  S.browserView = state;
+  img.removeAttribute("src");
+  overlay.hidden = false;
+  overlayText.textContent = `Connecting to ${b.name}…`;
+  liveDot.classList.remove("on");
+  liveStatus.textContent = `${b.name} · connecting`;
+  window.__webViewDebug = () => {
+    const s = S.browserView;
+    return s ? { frames: s.frames, sentMouse: s.sentMouse, sentKeys: s.sentKeys, sentPaste: s.sentPaste, live: s.live, connected: s.ws?.readyState === 1, vw: s.vw, vh: s.vh } : null;
+  };
+
+  ws.onopen = () => {
+    if (S.browserView !== state) return;
+    // send the visible pane size after layout settles
+    const w = Math.round(screen.clientWidth), h = Math.round(screen.clientHeight);
+    if (w > 50 && h > 50) {
+      state.vw = w; state.vh = h;
+      browserViewSend({ kind: "resize", width: w, height: h });
+    }
+  };
+  ws.onmessage = (e) => {
+    if (S.browserView !== state) return;
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    if (m.kind === "browser-frame") {
+      state.frames++;
+      if (m.w) state.vw = m.w;
+      if (m.h) state.vh = m.h;
+      img.src = `data:image/jpeg;base64,${m.data}`;
+      overlay.hidden = true;
+      liveDot.classList.add("on");
+      liveStatus.textContent = `${b.name} · live`;
+      state.live = true;
+    } else if (m.kind === "browser-view") {
+      if (m.state === "live") {
+        liveDot.classList.add("on");
+        liveStatus.textContent = `${b.name} · live`;
+      } else if (m.state === "error") {
+        state.fatal = true;
+        state.live = false;
+        liveDot.classList.remove("on");
+        liveStatus.textContent = `${b.name} · offline`;
+        overlay.hidden = false;
+        overlayText.textContent = m.error || `Could not start ${b.name}'s live view`;
+      }
+    }
+  };
+  ws.onclose = () => {
+    if (S.browserView !== state || state.closed || state.fatal) return;
+    state.live = false;
+    liveDot.classList.remove("on");
+    liveStatus.textContent = `${b.name} · reconnecting`;
+    overlay.hidden = false;
+    overlayText.textContent = `Reconnecting to ${b.name}…`;
+    state.retry = setTimeout(() => {
+      if (S.browserView === state && S.panels.tab === "browser" && S.active === b.id) {
+        S.browserView = null;
+        loadWebPane();
+      }
+    }, 1200);
+  };
+  ws.onerror = () => {};
+
+  bindBrowserViewInput(state, screen, img);
+  try {
+    state.ro = new ResizeObserver(() => {
+      if (S.browserView !== state) return;
+      const w = Math.round(screen.clientWidth), h = Math.round(screen.clientHeight);
+      if (w > 50 && h > 50 && (Math.abs(w - state.vw) > 2 || Math.abs(h - state.vh) > 2)) {
+        state.vw = w; state.vh = h;
+        browserViewSend({ kind: "resize", width: w, height: h });
+      }
+    });
+    state.ro.observe(screen);
+  } catch {}
+}
+
 async function loadWebPane() {
   const b = currentBot();
+  const live = $("#web-live");
+  const card = $("#web-card");
   const title = $("#web-title");
   const note = $("#web-note");
-  const url = $("#web-url");
-  const statusRow = $("#web-status-row");
-  const status = $("#web-status");
-  const dot = $("#web-dot");
-  const actions = $("#web-actions");
   const btn = $("#web-dedicated");
   if (!b?.web?.url) {
+    closeBrowserView();
+    live.hidden = true;
+    card.hidden = false;
     title.textContent = "Browser";
     note.textContent = b
       ? `${b.name} is a ${b.type === "api-pi" ? "API" : b.type} bot — it has no dedicated browser window of its own.`
-      : "Pick a web bot to open its browser window.";
-    url.hidden = true;
-    statusRow.hidden = true;
-    actions.hidden = true;
+      : "Pick a web bot to open its live browser view.";
     return;
   }
-  const host = (() => { try { return new URL(b.web.url).hostname.replace(/^www\./, ""); } catch { return b.web.url; } })();
-  title.textContent = b.name;
-  note.textContent = `${b.name} runs in its own Chromium window so your login stays private. This app never reads, scrapes or injects into the page.`;
-  url.hidden = false;
-  url.textContent = host;
-  actions.hidden = false;
-  btn.textContent = `Open ${b.name} window`;
 
-  const paint = (st) => {
-    if (S.active !== b.id) return;
-    const running = st?.profile?.running === true;
-    const pid = st?.profile?.pid;
-    statusRow.hidden = false;
-    dot.classList.toggle("on", running);
-    status.textContent = running ? `${b.name} is open in its own window${pid ? ` · pid ${pid}` : ""}` : `${b.name} window is closed`;
-    btn.textContent = running ? `Focus ${b.name} window` : `Open ${b.name} window`;
-    btn.dataset.running = running ? "1" : "";
-  };
-  try {
-    const st = await api(`/api/bots/${b.id}/browser`);
-    paint(st);
-  } catch {
-    if (S.active === b.id) { statusRow.hidden = false; status.textContent = "Could not read window status"; }
+  const host = (() => { try { return new URL(b.web.url).hostname.replace(/^www\./, ""); } catch { return b.web.url; } })();
+  if (S.panels.tab !== "browser") {
+    if (S.browserView && S.browserView.botId !== b.id) closeBrowserView();
+    return;
   }
+  if (S.browserView && S.browserView.botId !== b.id) closeBrowserView();
+  card.hidden = true;
+  live.hidden = false;
+  btn.disabled = false;
 
   btn.onclick = async () => {
     btn.disabled = true;
@@ -858,30 +1040,21 @@ async function loadWebPane() {
       const r = await api(`/api/bots/${b.id}/browser`, { body: {} });
       if (!r.ok) {
         toast(`Could not open ${b.name}: ${r.error || "Chromium failed to start"}`, "err");
-        if (S.active === b.id) {
-          statusRow.hidden = false;
-          dot.classList.remove("on");
-          status.textContent = `Could not open ${b.name}: ${r.error || "Chromium failed to start"}`;
-        }
         return;
       }
-      const st = await api(`/api/bots/${b.id}/browser`).catch(() => null);
-      const focused = r.alreadyRunning;
-      if (S.active === b.id) {
-        paint(st || { profile: { running: true, pid: r.pid } });
-        status.textContent = focused
-          ? `Focused ${b.name}'s open window (${host})`
-          : `Opened ${b.name} in a dedicated Chromium window (${host})`;
-        btn.textContent = `Focus ${b.name} window`;
+      toast(r.alreadyRunning ? `Focused ${b.name}'s window` : `Opened ${b.name} in a dedicated window`);
+      // If the live connection was offline, retry it after the window is up.
+      if (S.active === b.id && S.panels.tab === "browser" && (!S.browserView || !S.browserView.live)) {
+        closeBrowserView();
+        loadWebPane();
       }
-      toast(focused ? `Focused ${b.name}'s window` : `Opened ${b.name} in a dedicated window`);
     } catch (e) {
       toast(`Could not open ${b.name}: ${e.message}`, "err");
-      pushNotice(`Could not open ${b.name}: ${e.message}`, "error");
     } finally {
       btn.disabled = false;
     }
   };
+  connectBrowserView(b, host, btn);
 }
 // ── boot ──────────────────────────────────────────────────────────────
 async function primeLanePreview() {

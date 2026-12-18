@@ -163,6 +163,17 @@
         <div id="term" class="term"></div>
       </div>
       <div class="panel-pane" id="pane-browser">
+        <div class="web-live" id="web-live" hidden>
+          <div class="web-live-bar">
+            <span class="web-live-dot" id="web-live-dot"></span>
+            <span class="web-live-status" id="web-live-status">Connecting…</span>
+            <button class="btn web-open" id="web-dedicated" title="Open or focus this bot in its own Chromium window">Open window</button>
+          </div>
+          <div class="web-live-screen" id="web-live-screen" tabindex="0" aria-label="Live browser view">
+            <img id="web-live-img" alt="" draggable="false" />
+            <div class="web-live-overlay" id="web-live-overlay"><span id="web-live-overlay-text">Connecting…</span></div>
+          </div>
+        </div>
         <div class="web-card" id="web-card">
           <div class="web-card-mark" id="web-card-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -172,11 +183,6 @@
           </div>
           <div class="web-card-title" id="web-title">Browser</div>
           <div class="web-note" id="web-note">Pick a web bot to open its browser window.</div>
-          <div class="web-url" id="web-url" hidden></div>
-          <div class="web-status" id="web-status-row" hidden><span class="web-dot" id="web-dot"></span><span id="web-status">Window closed</span></div>
-          <div class="web-actions" id="web-actions" hidden>
-            <button class="btn primary" id="web-dedicated">Open window</button>
-          </div>
         </div>
       </div>
     </div>

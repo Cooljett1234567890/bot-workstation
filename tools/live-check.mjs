@@ -214,16 +214,67 @@ async function threadDims() {
     } catch {}
     check("Muse has a real window on Hyprland", !!hw, hw ? `${hw.class} — ${hw.title}` : "no client pid match");
 
-    // Browser panel for a web bot: honest state panel, no blank iframe, real Open/Focus button.
+    // Browser panel for a web bot: live CDP screencast (no iframe), with real
+    // mouse/keyboard/wheel input forwarded to the dedicated Muse window.
     await mouseClick('.tab[data-tab="browser"]');
-    await sleep(600);
-    const pane = await evalJs(`(()=>{const p=document.querySelector('#pane-browser'); if(!p) return null; const f=p.querySelector('iframe'); const fr=f?.getBoundingClientRect(); const btn=document.querySelector('#web-dedicated'); const title=document.querySelector('#web-title')?.textContent.trim()||''; const note=document.querySelector('#web-note')?.textContent.trim()||''; const url=document.querySelector('#web-url')?.textContent.trim()||''; const status=document.querySelector('#web-status')?.textContent.trim()||''; return {iframe:!!f, iframeBg:f?getComputedStyle(f).backgroundColor:'', iframeH:fr?fr.height:0, title, note, url, status, btn:btn?.textContent.trim()||'', btnVisible:!!btn&&btn.offsetParent!==null};})()`);
-    check("Browser panel has no blank white iframe for Muse", pane && !pane.iframe && !/Pick a web bot/i.test(pane.note), JSON.stringify(pane));
-    check("Browser panel names Muse and its real site", pane && pane.title === webBot.name && pane.url === "muse.ai" && pane.btnVisible && /Open Muse window|Focus Muse window/.test(pane.btn), JSON.stringify({title:pane?.title,url:pane?.url,btn:pane?.btn,status:pane?.status}));
+    const liveReady = await waitFor(`(()=>{const d=window.__webViewDebug?.(); const img=document.querySelector('#web-live-img'); const ov=document.querySelector('#web-live-overlay'); return d && d.live && d.connected && d.frames>2 && img && img.naturalWidth>0 && ov && ov.hidden ? d : null;})()`, 20000);
+    check("Browser panel streams live Muse frames over CDP", !!liveReady, JSON.stringify(liveReady));
+    const pane = await evalJs(`(()=>{const p=document.querySelector('#pane-browser'); if(!p) return null; const f=p.querySelector('iframe'); const btn=document.querySelector('#web-dedicated'); const br=btn?.getBoundingClientRect(); const img=document.querySelector('#web-live-img'); const ir=img?.getBoundingClientRect(); return {iframe:!!f, status:document.querySelector('#web-live-status')?.textContent.trim()||'', overlayHidden:!!document.querySelector('#web-live-overlay')?.hidden, btn:btn?.textContent.trim()||'', btnVisible:!!btn&&btn.offsetParent!==null, btnW:br?Math.round(br.width):0, btnH:br?Math.round(br.height):0, imgW:ir?Math.round(ir.width):0, imgH:ir?Math.round(ir.height):0, cardHidden:!!document.querySelector('#web-card')?.hidden};})()`);
+    check("Browser panel has no iframe and shows Muse live", pane && !pane.iframe && pane.status === `${webBot.name} · live` && pane.overlayHidden && pane.cardHidden && pane.btnVisible && pane.btn === "Open window" && pane.imgW >= 300 && pane.imgH >= 300, JSON.stringify(pane));
+
+    const snapExpr = `(()=>{const img=document.querySelector('#web-live-img'); if(!img||!img.naturalWidth) return null; const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; const x=c.getContext('2d'); x.drawImage(img,0,0); const d=x.getImageData(0,0,c.width,c.height).data; let h=2166136261, min=255, max=0, non=0; for(let i=0;i<d.length;i+=4){ if(d[i]<min)min=d[i]; if(d[i]>max)max=d[i]; h^=d[i]^(d[i+1]<<8)^(d[i+2]<<16); h=Math.imul(h,16777619); if(d[i]!==d[0]||d[i+1]!==d[1]||d[i+2]!==d[2]) non++; } return {hash:h>>>0,w:c.width,h:c.height,min,max,nonUniform:non,srcLen:img.src.length};})()`;
+    const snap0 = await evalJs(snapExpr);
+    check("Live frame is real non-blank Muse page pixels", snap0 && snap0.w >= 300 && snap0.h >= 300 && snap0.nonUniform > 1000 && snap0.min < snap0.max, JSON.stringify(snap0));
+
+    // Click the Muse composer inside the scaled live image, then type two keys.
+    const imgRect = await evalJs(`(()=>{const r=document.querySelector('#web-live-img').getBoundingClientRect(); return {x:r.x,y:r.y,w:r.width,h:r.height};})()`);
+    const cx = imgRect.x + imgRect.w * 0.45;
+    const cy = imgRect.y + imgRect.h * 0.863;
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: cx, y: cy });
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: cx, y: cy, button: "left", clickCount: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: cx, y: cy, button: "left", clickCount: 1 });
+    await sleep(500);
+    const dMouse = await evalJs(`window.__webViewDebug()`);
+    await evalJs(`(()=>{const img=document.querySelector('#web-live-img'); const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; const x=c.getContext('2d'); x.drawImage(img,0,0); window.__liveSnap=new Uint8ClampedArray(x.getImageData(0,0,c.width,c.height).data); return true;})()`);
+    const diffComposerExpr = `(()=>{const img=document.querySelector('#web-live-img'); const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; const x=c.getContext('2d'); x.drawImage(img,0,0); const d=x.getImageData(0,0,c.width,c.height).data; const a=window.__liveSnap; if(!a||a.length!==d.length) return -1; const w=c.width, h=c.height; const y0=Math.floor(h*0.80), y1=Math.ceil(h*0.92), x0=Math.floor(w*0.04), x1=Math.ceil(w*0.92); let n=0; for(let y=y0;y<y1;y++){ for(let x2=x0;x2<x1;x2++){ const i=(y*w+x2)*4; if(Math.abs(d[i]-a[i])>18||Math.abs(d[i+1]-a[i+1])>18||Math.abs(d[i+2]-a[i+2])>18) n++; } } return n;})()`;
+    const tType = Date.now();
+    for (const ch of "zz") {
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, code: "KeyZ", text: ch, unmodifiedText: ch, windowsVirtualKeyCode: 90, nativeVirtualKeyCode: 90 });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch, code: "KeyZ", windowsVirtualKeyCode: 90, nativeVirtualKeyCode: 90 });
+      await sleep(45);
+    }
+    let diff1 = 0;
+    while (Date.now() - tType < 2500) {
+      diff1 = await evalJs(diffComposerExpr).catch(() => 0);
+      if (diff1 > 80) break;
+      await sleep(70);
+    }
+    const typeLatency = Date.now() - tType;
+    const dKeys = await evalJs(`window.__webViewDebug()`);
+    const snap1 = await evalJs(snapExpr);
+    check("Mouse click reaches Muse through the live pane", dMouse && dMouse.sentMouse >= 3, JSON.stringify(dMouse));
+    check("Typing renders in Muse's composer within 1.2s", dKeys && dKeys.sentKeys >= 4 && dKeys.frames > dMouse.frames && snap1 && snap1.hash !== snap0.hash && diff1 > 80 && typeLatency < 1200, JSON.stringify({ sentKeys: dKeys?.sentKeys, frames: `${dMouse?.frames} -> ${dKeys?.frames}`, composerDiffPixels: diff1, latencyMs: typeLatency }));
+
+    // Wheel scroll inside the live view changes the rendered page.
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: imgRect.x + imgRect.w / 2, y: imgRect.y + imgRect.h / 2, deltaX: 0, deltaY: 360 });
+    await sleep(700);
+    const dWheel = await evalJs(`window.__webViewDebug()`);
+    const snap2 = await evalJs(snapExpr);
+    check("Wheel scroll is forwarded to Muse and repaints", dWheel && dWheel.sentMouse >= 4 && snap2 && snap2.hash !== snap1.hash, JSON.stringify({ sentMouse: dWheel?.sentMouse, frames: dWheel?.frames, hash: `${snap1?.hash} -> ${snap2?.hash}` }));
+
+    // Clear the two test characters from Muse's composer (Ctrl+A, Backspace).
+    await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", modifiers: 2, windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, commands: ["selectAll"] });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 2, windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65 });
+    await sleep(100);
+    await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+    await sleep(500);
+
+    // The small secondary button focuses the real window and keeps the view live.
     await mouseClick("#web-dedicated");
-    await sleep(1500);
-    const afterOpen = await evalJs(`({status:document.querySelector('#web-status')?.textContent.trim()||'', btn:document.querySelector('#web-dedicated')?.textContent.trim()||'', note:document.querySelector('#web-note')?.textContent.trim()||''})`);
-    check("Browser panel Open button focuses/launches Muse and reports it", afterOpen && /Focused Muse|Opened Muse/.test(afterOpen.status) && !/Could not|Pick a web bot/i.test(afterOpen.note), JSON.stringify(afterOpen));
+    const toast = await waitFor(`(()=>{const hit=[...document.querySelectorAll('.status-line')].reverse().find(e=>/Focused Muse|Opened Muse|Could not open/i.test(e.textContent)); return hit ? hit.textContent : null;})()`, 6000);
+    const afterOpen = await evalJs(`(()=>{const d=window.__webViewDebug?.(); return {status:document.querySelector('#web-live-status')?.textContent.trim()||'', frames:d?.frames||0, live:!!d?.live, connected:!!d?.connected};})()`);
+    check("Open window focuses/launches Muse without breaking the live view", toast && /Focused Muse|Opened Muse/.test(toast) && !/Could not/i.test(toast) && afterOpen.status === `${webBot.name} · live` && afterOpen.live && afterOpen.connected && afterOpen.frames > 0, JSON.stringify({ toast, afterOpen }));
   }
 
   // 8) console/page errors and failed network responses

@@ -20,7 +20,7 @@ import { groupStore, routeGroupMessage } from "./groups.mjs";
 import { roster } from "./orchestrator.mjs";
 import { composioStatus, connectToolkit, startConnectFlow } from "./composio.mjs";
 import { terminalOpen, terminalWrite, terminalClose } from "./terminal.mjs";
-import { knownSite, openDedicated, profileState } from "./browser.mjs";
+import { knownSite, openDedicated, profileState, attachBrowserView } from "./browser.mjs";
 import { webInfo } from "./drivers/web.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -156,6 +156,25 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.on("upgrade", (req, socket) => {
+  const u = new URL(req.url, "http://127.0.0.1");
+  const vm = u.pathname.match(/^\/api\/bots\/([^/]+)\/browser\/view$/);
+  if (vm) {
+    let bot = null;
+    try { bot = store.getBot(decodeURIComponent(vm[1])); } catch {}
+    if (!bot) return socket.destroy();
+    const viewClient = upgrade(req, socket);
+    if (!viewClient) return;
+    attachBrowserView(bot, viewClient, {
+      width: u.searchParams.get("w"),
+      height: u.searchParams.get("h"),
+    }).catch((e) => {
+      try {
+        viewClient.send({ kind: "browser-view", state: "error", error: String(e?.message || e) });
+        viewClient.close();
+      } catch {}
+    });
+    return;
+  }
   if (!req.url.startsWith("/ws")) return socket.destroy();
   const client = upgrade(req, socket);
   if (!client) return;
