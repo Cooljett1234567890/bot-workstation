@@ -83,6 +83,22 @@ export function profileDirFor(botId) {
   return dir;
 }
 
+// Per-bot Obscura profile (storage-dir): isolated cookies/storage per bot, parallel.
+export function obscuraProfileDirFor(botId) {
+  const dir = path.join(DATA, "bots", botId, "obscura");
+  ensure(dir);
+  return dir;
+}
+
+export function obscuraProfileState(botId) {
+  const dir = obscuraProfileDirFor(botId);
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {}
+  return { dir, exists: true, entries: entries.length };
+}
+
 function focusWindow(pid) {
   try {
     const list = spawnSync("hyprctl", ["clients", "-j"], { encoding: "utf8", timeout: 2500 });

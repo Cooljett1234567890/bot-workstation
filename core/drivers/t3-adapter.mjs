@@ -95,6 +95,7 @@ export function create(ctx) {
   let status = "idle";
   let settle = null;
   let streamId = null;
+  let runText = "";
 
   const setStatus = (s, detail) => {
     status = s;
@@ -133,6 +134,7 @@ export function create(ctx) {
           streamId = `m_${Date.now().toString(36)}`;
           emit({ type: "delta_start", messageId: streamId });
         }
+        runText += t;
         emit({ type: "delta", messageId: streamId, text: t });
       }
     }
@@ -182,15 +184,17 @@ export function create(ctx) {
     async send({ text }) {
       await ensure();
       setStatus("working");
+      runText = "";
       const done = new Promise((r) => (settle = r));
       const r = await request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }, 15 * 60 * 1000);
+      const textOut = r?.error ? `(${which} error: ${r.error.message})` : runText.trim() || "(no reply)";
+      const outId = streamId || `m_${Date.now().toString(36)}`;
+      if (streamId) emit({ type: "assistant_done", messageId: streamId });
+      emit({ type: "message", message: { id: outId, role: "assistant", text: textOut, at: new Date().toISOString() } });
+      streamId = null;
       if (r?.error) {
         setStatus("error", r.error.message);
         return { ok: false, error: r.error.message };
-      }
-      if (streamId) {
-        emit({ type: "assistant_done", messageId: streamId });
-        streamId = null;
       }
       setStatus("idle");
       return { ok: true };

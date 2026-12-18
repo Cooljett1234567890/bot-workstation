@@ -93,6 +93,7 @@ export function createBot(input = {}) {
   ensure(p.workspace);
   ensure(p.pi);
   ensure(p.sessions);
+  ensure(p.obscura);
   ensure(p.convos);
   writeJson(p.config, cfg);
   writeText(

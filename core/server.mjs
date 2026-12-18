@@ -14,13 +14,13 @@ import { driverFor, driverCatalog } from "./drivers/index.mjs";
 import { lanes, upsertCustomLane, resolveKeyEnv } from "./lanes.mjs";
 import { scanProfiles } from "./drivers/hermes.mjs";
 import { ADAPTERS } from "./drivers/t3-adapter.mjs";
-import { computerStatus, setComputerLocks, laneTests } from "./computer.mjs";
-import { runCouncil, councilState } from "./council.mjs";
+import { computerStatus, setComputerLocks, laneTests, desktopLock } from "./computer.mjs";
+import { runCouncil, councilState } from "./skills/council/index.mjs";
 import { groupStore, routeGroupMessage } from "./groups.mjs";
-import { roster } from "./orchestrator.mjs";
+import { roster, delegate } from "./orchestrator.mjs";
 import { composioStatus, connectToolkit, startConnectFlow } from "./composio.mjs";
 import { terminalOpen, terminalWrite, terminalClose } from "./terminal.mjs";
-import { knownSite, openDedicated, profileState, attachBrowserView } from "./browser.mjs";
+import { knownSite, openDedicated, profileState, obscuraProfileState, attachBrowserView } from "./browser.mjs";
 import { webInfo } from "./drivers/web.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -90,10 +90,7 @@ export async function sendToBot(botId, text, { conversationId, images, groupId, 
 // Drivers get their emit from ctx at creation; we keep a tiny hook to retarget it.
 function rebindEmit(inst, emit) {
   if (inst.__setEmit) inst.__setEmit(emit);
-  else {
-    // default path: drivers close over ctx.emit; we swap the ctx object's function
-    if (inst.__ctx) inst.__ctx.emit = emit;
-  }
+  else if (inst.__ctx) inst.__ctx._emit = emit;
 }
 
 // Drivers get their emit through ctx; we keep a hook to retarget it per conversation.
@@ -104,13 +101,18 @@ function makeInstance(botId) {
   const ctx = {
     bot,
     paths,
-    emit: emitFor(botId, null),
     log: (...a) => log(`[${bot.name}]`, ...a),
     env: () => process.env,
   };
+  // Drivers destructure ctx.emit once at creation, so hand them a stable trampoline
+  // that always forwards to the current conversation emitter. Rebind changes _emit.
+  ctx._emit = emitFor(botId, null);
+  ctx.emit = (ev) => ctx._emit(ev);
   const inst = drv.create(ctx);
   inst.__ctx = ctx;
-  inst.__setEmit = (fn) => (ctx.emit = fn);
+  inst.__setEmit = (fn) => {
+    ctx._emit = fn;
+  };
   return inst;
 }
 
@@ -286,7 +288,7 @@ async function api(req, res, url) {
     const url = bot.driver?.url || "https://muse.ai";
     const known = knownSite(url);
     if (req.method === "GET") {
-      return json(res, 200, { ...known, url, profile: profileState(bot.id) });
+      return json(res, 200, { ...known, url, profile: profileState(bot.id), obscura: obscuraProfileState(bot.id) });
     }
     if (req.method === "POST") {
       const r = await openDedicated(bot, url, { devtoolsPort: body.devtoolsPort });
@@ -334,6 +336,7 @@ async function api(req, res, url) {
   if (p === "/api/drivers") return json(res, 200, { drivers: driverCatalog(), adapters: ADAPTERS });
   if (p === "/api/hermes/profiles") return json(res, 200, { profiles: scanProfiles() });
   if (p === "/api/roster") return json(res, 200, await roster(true));
+  if (p === "/api/orchestrator/delegate" && req.method === "POST") return json(res, 200, await delegate(body));
 
   // ---- groups
   if (p === "/api/groups" && req.method === "GET") return json(res, 200, { groups: groupStore().list() });
@@ -356,7 +359,7 @@ async function api(req, res, url) {
   // ---- computer use
   if (p === "/api/computer" && req.method === "GET") return json(res, 200, await computerStatus());
   if (p === "/api/computer/locks" && req.method === "POST") return json(res, 200, setComputerLocks(body));
-  if (p === "/api/computer/test" && req.method === "POST") return json(res, 200, await laneTests(body.lane));
+  if (p === "/api/computer/test" && req.method === "POST") return json(res, 200, await laneTests(body.lane, body));
 
   // ---- council
   if (p === "/api/council" && req.method === "POST") {
@@ -509,12 +512,31 @@ async function staticFile(req, res, url) {
 
 // Global hooks used by the group/council modules so they never re-implement routing.
 globalThis.__botwsSendToBot = (botId, text, opts = {}) => sendToBot(botId, text, opts);
+globalThis.__botwsBotMessage = (opts = {}) => botMessage(opts);
 globalThis.__botwsBroadcast = (obj) => broadcast(obj);
 globalThis.__botwsMessages = (botId) => messagesIndex.get(botId) || [];
+globalThis.__botwsStatus = () => {
+  const out = {};
+  for (const [id, inst] of instances) out[id] = (() => { try { return inst.status || "idle"; } catch { return "idle"; } })();
+  return out;
+};
 
 server.listen(PORT, "127.0.0.1", () => {
   log(`Bot Workstation core on http://127.0.0.1:${PORT}`);
   ensure(path.join(DATA, "bots"));
+  // Broadcast desktop lock/queue changes so the Computer pane can show the visible
+  // lock ("who is driving, who is waiting") without polling from the browser.
+  let lastLock = "";
+  setInterval(() => {
+    try {
+      const l = desktopLock();
+      const sig = JSON.stringify({ botId: l?.botId || null, queue: (l?.queue || []).map((q) => q.botId) });
+      if (sig !== lastLock) {
+        lastLock = sig;
+        broadcast({ kind: "computer-lock", lock: l || null });
+      }
+    } catch {}
+  }, 400).unref?.();
 });
 
 function shutdown() {

@@ -5,6 +5,7 @@ import path from "node:path";
 import { ensure, writeJson, writeText, readText } from "./util.mjs";
 import { resolveKeyEnv, PRESETS } from "./lanes.mjs";
 import { wiringFor } from "./mcp.mjs";
+import { rosterSync, orchestratorPrompt } from "./orchestrator.mjs";
 
 function findPreset(modelId) {
   // model id is "lane/modelId" OR "modelId" resolved from lane config
@@ -95,8 +96,10 @@ export function writePiConfig(bot, paths) {
       `You are bot \`${bot.id}\` ("${bot.name}") on Jett's workstation.`,
       "Use the `bot_message` tool to DM another bot (one recipient, then wait for the reply).",
       "The orchestrator may DM several bots in parallel to split work.",
+      ...(bot.orchestrator ? ["", orchestratorPrompt(rosterSync())] : []),
     ].join("\n")
   );
+  installSkills(bot, paths);
   // AGENTS.md carries the same memory pointer for harnesses that prefer it.
   writeText(path.join(paths.pi, "AGENTS.md"), readMemoryBlock(paths));
   return { lane, model, keyPresent: !!key };
@@ -104,6 +107,20 @@ export function writePiConfig(bot, paths) {
 
 function readMemoryBlock(paths) {
   return readText(paths.memory, "");
+}
+
+// Drop-in skills: every folder under core/skills/<name>/ with a SKILL.md is copied into
+// the bot's isolated pi dir for the skills it enabled. Adding a skill is one folder.
+function installSkills(bot, paths) {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "skills");
+  const want = bot.skills || [];
+  for (const name of want) {
+    const src = path.join(root, name, "SKILL.md");
+    if (!fs.existsSync(src)) continue;
+    const dest = path.join(paths.pi, "skills", name);
+    ensure(dest);
+    writeText(path.join(dest, "SKILL.md"), readText(src));
+  }
 }
 
 export function piEnv(bot, paths, base = process.env) {

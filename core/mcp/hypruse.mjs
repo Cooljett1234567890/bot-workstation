@@ -5,6 +5,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import fs from "node:fs";
+import { acquireDesktopLock, releaseDesktopLock } from "../computer.mjs";
 
 const ROOT = process.env.BOTWS_ROOT || path.resolve(new URL("../..", import.meta.url).pathname);
 const BOT_ID = process.env.BOTWS_BOT_ID || "unknown";
@@ -30,40 +31,15 @@ function hypr(args, timeout = 60000) {
   });
 }
 
-// --- computer lock -------------------------------------------------------------
-function readLock() {
-  try {
-    return JSON.parse(fs.readFileSync(LOCK_FILE, "utf8"));
-  } catch {
-    return null;
-  }
-}
-function writeLock(obj) {
-  fs.mkdirSync(path.dirname(LOCK_FILE), { recursive: true });
-  fs.writeFileSync(LOCK_FILE, JSON.stringify(obj, null, 2));
-  try {
-    fs.writeFileSync(HEALTH_FILE, JSON.stringify({ lock: obj, at: Date.now() }, null, 2));
-  } catch {}
-}
+// --- computer lock (shared FIFO lock lives in core/computer.mjs so the UI and API
+// see the holder and the queue in real time) -------------------------------------
 function acquireLock(reason, timeoutMs = 120000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const cur = readLock();
-    if (!cur || cur.botId === BOT_ID || Date.now() - cur.at > 180000) {
-      if (cur && cur.botId !== BOT_ID && Date.now() - cur.at > 180000) note(`stole stale lock from ${cur.botId}`);
-      writeLock({ botId: BOT_ID, at: Date.now(), reason });
-      return true;
-    }
-    // busy-wait in 400 ms steps; bounded so a hung bot can't wedge the desktop forever
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
-  }
-  return false;
+  const r = acquireDesktopLock(BOT_ID, reason, timeoutMs);
+  if (r.ok && r.waitedMs > 300) note(`acquired desktop lock after ${r.waitedMs} ms queued (${reason})`);
+  return r.ok;
 }
 function releaseLock() {
-  const cur = readLock();
-  if (cur && cur.botId === BOT_ID) {
-    writeLock({ botId: null, at: Date.now(), reason: "released" });
-  }
+  releaseDesktopLock(BOT_ID);
 }
 function note(text) {
   fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -224,7 +200,7 @@ function scratchWorkspace() {
 }
 
 async function hyprLocked(args, reason, timeout) {
-  if (!acquireLock(reason)) return { ok: false, error: `computer busy: another bot holds the desktop lock (${reason})` };
+  if (!acquireLock(reason, timeout || 120000)) return { ok: false, error: `computer busy: another bot holds the desktop lock (${reason})` };
   try {
     const r = await hypr(args, timeout);
     note(`${reason}: ${r.ok ? "ok" : "fail"}`);

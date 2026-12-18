@@ -98,9 +98,29 @@ function onEvent(ev) {
     case "terminal-open":
       termReady(ev);
       break;
+    case "computer-lock":
+      updateLockUi(ev.lock);
+      break;
     case "pong":
       break;
   }
+}
+
+function updateLockUi(lock) {
+  const box = document.getElementById("cu-lock");
+  if (!box) return;
+  const holder = lock?.botId ? S.bots.find((b) => b.id === lock.botId)?.name || lock.botId : null;
+  const queue = (lock?.queue || []).filter((q) => q?.botId && q.botId !== lock?.botId);
+  if (!holder && !queue.length) {
+    box.hidden = true;
+    box.textContent = "";
+    return;
+  }
+  const parts = [];
+  if (holder) parts.push(`Desktop lock: ${holder}${lock.reason ? ` — ${lock.reason}` : ""}`);
+  if (queue.length) parts.push(`Waiting: ${queue.map((q) => S.bots.find((b) => b.id === q.botId)?.name || q.botId).join(", ")}`);
+  box.textContent = parts.join(" · ");
+  box.hidden = false;
 }
 
 function onBotEvent(ev) {

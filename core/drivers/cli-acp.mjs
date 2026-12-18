@@ -61,6 +61,7 @@ export function create(ctx) {
   const args = d.args || preset.args || [];
   let client = null;
   let status = "idle";
+  let runText = "";
 
   function env() {
     const base = { BOTWS_BOT_ID: bot.id, ...(preset.env || {}), ...(d.env || {}) };
@@ -92,7 +93,10 @@ export function create(ctx) {
       onEvent: (u) => {
         if (u.sessionUpdate === "agent_message_chunk") {
           const t = u.content?.type === "text" ? u.content.text : "";
-          if (t) emit({ type: "delta", messageId: "cli-live", text: t });
+          if (t) {
+            runText += t;
+            emit({ type: "delta", messageId: "cli-live", text: t });
+          }
         } else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
           emit({ type: "tool", state: u.status === "completed" ? "end" : "start", name: u.title || u.kind || "tool", input: u.rawInput, output: u.rawOutput });
         } else if (u.sessionUpdate === "proc_exit") {
@@ -122,15 +126,17 @@ export function create(ctx) {
       }
       await ensure();
       setStatus("working");
+      runText = "";
       emit({ type: "delta_start", messageId: "cli-live" });
       const r = await client.prompt(null, text);
+      const textOut = r?.error ? `(${command} error: ${r.error.message})` : runText.trim() || "(no reply)";
+      emit({ type: "assistant_done", messageId: "cli-live" });
+      emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "assistant", text: textOut, at: new Date().toISOString() } });
       if (r?.error) {
         setStatus("error", r.error.message);
-        emit({ type: "message", message: { id: `m_${Date.now()}`, role: "assistant", text: `(${command} error: ${r.error.message})`, at: new Date().toISOString() } });
-        return { ok: false };
+        return { ok: false, error: r.error.message };
       }
       setStatus("idle");
-      emit({ type: "assistant_done", messageId: "cli-live" });
       return { ok: true };
     },
     async stop() {

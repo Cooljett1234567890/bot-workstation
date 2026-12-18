@@ -86,6 +86,7 @@ export function create(ctx) {
   let status = "idle";
   let sessionId = null;
   let convo = null;
+  let runText = "";
 
   function setStatus(s, detail) {
     status = s;
@@ -117,7 +118,10 @@ export function create(ctx) {
         // ACP streaming updates: agent_message_chunk / tool calls / thoughts
         if (u.sessionUpdate === "agent_message_chunk") {
           const t = u.content?.type === "text" ? u.content.text : "";
-          if (t) emit({ type: "delta", messageId: "hermes-live", text: t });
+          if (t) {
+            runText += t;
+            emit({ type: "delta", messageId: "hermes-live", text: t });
+          }
         } else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
           emit({ type: "tool", state: u.status === "completed" ? "end" : "start", name: u.title || u.kind || "tool", input: u.rawInput, output: u.rawOutput });
         } else if (u.sessionUpdate === "agent_thought_chunk") {
@@ -153,21 +157,16 @@ export function create(ctx) {
       convo = conversationId || convo;
       await ensureClient();
       setStatus("working");
+      runText = "";
       emit({ type: "delta_start", messageId: "hermes-live" });
-      let full = "";
-      const origEmit = null;
-      // collect deltas from this run
-      client = client; // no-op; keep reference
       const r = await client.prompt(sessionId, text);
-      // hermes streams text through onEvent -> UI deltas. Emit the final message.
-      const textOut = r?.error ? `(hermes error: ${r.error.message})` : "";
-      if (r?.error) {
-        setStatus("error", r.error.message);
-        emit({ type: "message", message: { id: `m_${Date.now()}`, role: "assistant", text: textOut, at: new Date().toISOString() } });
-      } else {
-        setStatus("idle");
-        emit({ type: "assistant_done", messageId: "hermes-live" });
-      }
+      // Hermes streams text through onEvent -> UI deltas; finish the stream and emit
+      // the authoritative persisted message (so DMs/groups/history see the reply).
+      const textOut = r?.error ? `(hermes error: ${r.error.message})` : runText.trim() || "(no reply)";
+      emit({ type: "assistant_done", messageId: "hermes-live" });
+      emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "assistant", text: textOut, at: new Date().toISOString() } });
+      if (r?.error) setStatus("error", r.error.message);
+      else setStatus("idle");
       return { ok: !r?.error };
     },
     async stop() {

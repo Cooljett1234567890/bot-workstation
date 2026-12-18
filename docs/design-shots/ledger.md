@@ -424,3 +424,17 @@ _Round 91 panel: omni 10/10, super-vl 10/10, capy 10/10 — **GC- GATED** on `do
 | MAIN-092 | 92 | Re-judged current 2-col main (`docs/design-shots/round-91-main-2col.png`) after r85 sender labels/avatars and right-aligned distinct user bubbles; override scope excluded label/avatar treatment and resulting bubble indent, live data excluded | closed — r92 panel omni 10/10, super-vl 10/10, capy 10/10; **MAIN GATED** |
 
 _Round 92 main panel: omni 10/10, super-vl 10/10, capy 10/10 — no in-scope discrepancies; approved overrides (sender labels/avatars, right-aligned distinct user bubbles) out of scope. Cited `docs/design-shots/round-91-main-2col.png`; live-check 26/26 on r91 (second run)._
+
+## Phase 2 acceptance — checkpoint (round 92, 2026-12-18T09:12Z)
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| P2-001 | orchestrator | `roster(true)` live statuses + `/api/orchestrator/delegate` parallel fan-out + roster prompt injected into orchestrator pi config | implemented; fan-out API returns parallel results |
+| P2-002 | computer | shared FIFO desktop lock/queue in `computer.mjs` used by hypruse MCP, stale-lock reaping, `/api/computer` queue, WS `computer-lock`, UI `.cu-lock` | implemented; two real hypruse MCP bots queued and both completed, queue empty after |
+| P2-003 | browser/obscura | per-bot Obscura `--storage-dir` profile helper + `testObscura({botId})`; browser API exposes `obscura` profile | implemented; two bots rendered in parallel ~0.35s each |
+| P2-004 | terminal | real PTY through `/usr/bin/script -qfc` (node-pty optional); fixed outbound message duplicate `kind` key | implemented; WS terminal showed `/dev/pts/0` and `P42Y` |
+| P2-005 | drivers | hermes / cli-acp / t3-adapter finish stream with `assistant_done` + persisted assistant `message`; server emit trampoline fixes conversation rebinding for destructured `emit` | implemented; real DM replied `DM-OK2` in 3.8s (was `(no reply yet)`) |
+| P2-006 | groups | round-1/round-2 bot replies appended to group log; lastAssistantText fallback via `__botwsMessages`; cap system message | verified live: Alpha+Beta cap 2 → 2 bot turns then cap message |
+| P2-007 | skills | `core/council.mjs` → drop-in `core/skills/council/{SKILL.md,index.mjs}`, installed into bot pi config via `installSkills` | implemented; SKILL.md installed in bot pi dir |
+| P2-008 | composio | per-bot entity ids and toolkit isolation verified via API save/status | verified: distinct entity ids, gmail only on Alpha, slack only on Beta |
+
+_Phase 2 checkpoint commit. Surface-check 22/22 after restart. Live-check to be re-run after Phase 2 acceptance completes. Chrome lane reports fallback reason: Chromium installed but no DevTools endpoint on 9222 (start with `--remote-debugging-port=9222` or let the app launch it)._

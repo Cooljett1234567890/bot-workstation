@@ -24,15 +24,19 @@ export async function testHypruse() {
   return { ok: r.ok, ms: Date.now() - t0, detail: r.ok ? `${windows} windows visible` : r.err, raw: r.ok ? undefined : r.err };
 }
 
-export async function testObscura() {
+export async function testObscura(opts = {}) {
   const t0 = Date.now();
   const out = path.join(DATA, "lane-tests");
   ensure(out);
+  // Per-bot Obscura profile (storage-dir), so cookies/storage never cross bots.
+  const botId = opts.botId || opts.bot || null;
+  const profile = botId ? path.join(DATA, "bots", botId, "obscura") : path.join(out, "obscura-profile");
+  ensure(profile);
   // Render a trivial page through obscura's own renderer into a png.
-  const file = path.join(out, "obscura-test.png");
-  const r = await run("obscura", ["fetch", "https://example.com", "--screenshot", file], 90000);
+  const file = path.join(out, botId ? `obscura-${botId}.png` : "obscura-test.png");
+  const r = await run("obscura", ["fetch", "https://example.com", "--stealth", "--storage-dir", profile, "--screenshot", file], 90000);
   const ok = r.ok && fs.existsSync(file) && fs.statSync(file).size > 1000;
-  return { ok, ms: Date.now() - t0, detail: ok ? `rendered ${fs.statSync(file).size} B` : r.err || r.out.slice(0, 300), path: ok ? file : null };
+  return { ok, ms: Date.now() - t0, detail: ok ? `rendered ${fs.statSync(file).size} B` : r.err || r.out.slice(0, 300), path: ok ? file : null, profile, botId };
 }
 
 export async function testChrome() {

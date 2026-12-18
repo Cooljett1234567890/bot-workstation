@@ -1614,3 +1614,14 @@ body.browser-chrome .traffic { z-index: 60; }
 
 /* round-91: scrim sharpness + neutral dim per REF-12 (capy r90 finding) */
 .set-scrim { background: rgba(0,0,0,.68); backdrop-filter: none; }
+
+/* phase-2: visible desktop lock/queue status in the Computer pane (hidden when idle) */
+.cu-lock:not([hidden]) {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #1c1c1c;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}

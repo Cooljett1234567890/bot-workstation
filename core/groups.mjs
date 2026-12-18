@@ -76,6 +76,12 @@ export async function routeGroupMessage(gid, text, targetBotId, hooks = {}) {
   groupStore().append(gid, { kind: "user", text, at: new Date().toISOString(), toBot: targetBotId || null });
   const sendToBot = hooks.sendToBot || (await globalThis.__botwsSendToBot);
   if (!sendToBot) return { ok: false, error: "bot sender unavailable" };
+  const lastAssistantText =
+    hooks.lastAssistantText ||
+    ((botId, conv) => {
+      const arr = globalThis.__botwsMessages?.(botId) || [];
+      return [...arr].reverse().find((m) => m.role === "assistant" && (!conv || m.conversationId === conv))?.text || "";
+    });
 
   const names = bots.map((b) => `@${b.name} (${b.id})`).join(", ");
   const rosterLine = `Group "${g.name}". Bots present: ${names}. You can address each other by name with @name.`;
@@ -94,8 +100,10 @@ export async function routeGroupMessage(gid, text, targetBotId, hooks = {}) {
         `Jett wrote to the whole group:\n"""${text}"""\n\n` +
         `Do your part. If the task splits, say which part you take and hand the rest to a @teammate. If you need something only another bot knows, ask them with bot_message. Answer to the group; be concise.`;
       const r = await sendToBot(b.id, prompt, { conversationId: convo, groupId: gid });
+      const reply = lastAssistantText(b.id, convo);
+      if (r.ok && reply) groupStore().append(gid, { kind: "bot", bot: b.id, text: reply, at: new Date().toISOString() });
       transcript.push({ bot: b.id, ok: r.ok });
-      return { bot: b.id, ...r };
+      return { bot: b.id, reply, ...r };
     })
   );
 
@@ -112,7 +120,7 @@ export async function routeGroupMessage(gid, text, targetBotId, hooks = {}) {
         `If you have something to add (a correction, a result, a handoff to ${others}), say it briefly. ` +
         `If the group's work on this is done, reply exactly: DONE — nothing to add.`;
       const r = await sendToBot(responder.id, prompt, { conversationId: convo, groupId: gid });
-      const msgs = hooks.lastAssistantText?.(responder.id, convo) || "";
+      const msgs = lastAssistantText(responder.id, convo) || "";
       if (!r.ok || /DONE — nothing to add/.test(msgs)) break;
       lastText = msgs || lastText;
       groupStore().append(gid, { kind: "bot", bot: responder.id, text: lastText, at: new Date().toISOString() });
