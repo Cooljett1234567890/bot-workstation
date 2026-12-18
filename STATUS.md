@@ -119,6 +119,25 @@ no measurable delta, and the report names each specific difference that cannot c
   both; sub-pixel/AA residuals). AB- closed under the plateau-exit rule with these
   numbers recorded; moving to PL-.
 
+### Round 53–56 — PL- plugins surface (REF-10)
+
+- Rebuilt the plugins browser as the REF-10 light marketplace modal: `.pl-screen`
+  scrim + `.pl-dialog` 1164×796 at (58,95), r17, header, 4-icon installed stack
+  ("6 installed"), search field 1076×47 r13, 17 category chips wrapped 8/7/2,
+  Featured + Team plugins 2-col grids (502 px cols, 41 gap), Add pills 63×36 r18,
+  Team badges, live search/chip filtering and Add→Added toggle.
+- Probe-confirmed fixes over r53–r56: item text offset x201→x191, desc right edge
+  480→523 (ref 516), title ink (107,146,188,168)→(105,149,182,171) vs ref
+  (105,149,180,170), Featured heading (115,514–182,526) vs ref (115,514–183,526),
+  View all right edge 1164 exact, Team heading y773, team title x191–428 vs
+  x191–429, badge right edge 516 exact, granola desc extends to 1069 vs 1076.
+- Judges r54: omni **10**, super-vl **9** (truncation nits), capy **9** (row
+  rhythm/scrollbar nits; probes show row stride 92 px and Add pill 36 px both).
+  Round-56 re-shot with the measured type/measure fixes, judges dispatched.
+  Ledger PL-001..PL-007 closed.
+
+---
+
 ---
 
 ## 2. App inventory — what actually exists (verified by `wc -l`)

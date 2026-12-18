@@ -145,12 +145,14 @@ await sleep(1200);
 await shot("settings");
 await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
 
-// 6. plugins browser
+// 6. plugins browser (REF-10 logical 1280x987)
 await sleep(400);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 987, deviceScaleFactor: 1, mobile: false });
 await ev(`[...document.querySelectorAll('.side-link')].find(b=>b.dataset.open==='plugins')?.click()`);
 await sleep(1200);
 await shot("plugins");
-await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+await ev(`document.querySelector('.pl-screen')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
 // 7. right panel: computer tab with an activity card injected from a fake event
 await sleep(400);

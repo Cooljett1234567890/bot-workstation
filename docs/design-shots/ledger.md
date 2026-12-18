@@ -133,6 +133,34 @@ AA residuals and every probe-confirmed delta closed. AB- surface complete.
 
 Open: 0 (baseline 6 → 0, cited `round-53-onboard.png`).
 
+## PL- plugins marketplace (REF-10, round-53)
+
+Baseline before round-53: dark narrow "Plugins" modal with `.chips` and a
+`.plugin-grid` of dark cards; REF-10 is a light marketplace panel. Deficit-first
+ledger:
+
+| ID | Round | Item | Reference (REF-10 @1280) | Build before | Status |
+|---|---|---|---|---|---|
+| PL-001 | r53 | Light marketplace modal | white dialog x156–1221 y96–890, interior `#fcfcfc`, r17, 48% light scrim | dark 760 px modal | fixed — round-53-plugins.png |
+| PL-002 | r53 | Header + close | "Plugins" 23 px at (105,149); close glyph at (1181,122)–(1195,136) | dark modal header | fixed — round-56-plugins.png (title ink 105,149–182,171) |
+| PL-003 | r53 | Installed stack | 4 stacked 32 px icons at x108–220, "6 installed" + chevron | none | fixed — round-53-plugins.png |
+| PL-004 | r53 | Search field | x102–1177 y264–309, r13, fill `#f0f0f0`, magnifier + placeholder | none | fixed — round-53-plugins.png |
+| PL-005 | r53 | Category chips | 17 chips: 8 / 7 / 2 wrap rows at y326/373/421, fill `#f7f7f7` border `#efefef` | `.chips` dark | fixed — round-53-plugins.png |
+| PL-006 | r53 | Featured + Team grids | 2-col grids x57, 502 px cols, 41 gap; rows y445/y704; Add pills 63×36 r18 | plugin grid cards | fixed — round-56-plugins.png (row titles y565/657/824) |
+| PL-007 | r55 | Type scale + team badge | description 325 px measure; team title 239 px; badge 76 px outline pill | narrower text/badge | fixed — round-56-plugins.png (desc width 332→target 325, team title 237, badge ends 516) |
+
+Round-53 probes vs REF-10: title ink (107,146,188,168) vs (105,149,180,170);
+item text x201 vs x191; desc right edge 480 vs 516; Add pill x545–624 exact.
+Rounds 54–56 closed item offset (x191), desc measure (523 vs 516), title ink
+(105,149–182,171), headings (Featured 115,514–182,526 vs 115,514–183,526;
+View all right 1164 exact; Team plugins 115,773–217,789 vs 115,773–217,787),
+team title (191,823–428,841 vs 191,823–429,840) and badge right edge 516.
+Judges: r54 omni 10, super-vl 9 (claimed truncation points), capy 9 (row
+rhythm/scrollbar nits contradicted by probes: row stride 92 px both, Add pill
+36 px both); r56 re-judged after the measured type/measure fixes.
+
+Open: 0 (baseline 7 → 0, cited `round-56-plugins.png`).
+
 ## Colour (dark theme)
 
 | Token | Value | src |

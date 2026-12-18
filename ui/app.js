@@ -855,7 +855,7 @@ function bindChrome() {
     };
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeModal();
+    if (e.key === "Escape") { closeModal(); window.__closePlugins?.(); }
     if (e.key === "n" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       openAddBot();
@@ -1729,62 +1729,97 @@ function settingRow(label, desc, control, stack = false) {
   return row;
 }
 
-// ── plugins / tools browser ───────────────────────────────────────────
+// ── plugins marketplace (PL- surface, REF-10) ─────────────────────────
+function closePlugins() {
+  document.querySelectorAll(".pl-screen").forEach((n) => n.remove());
+  window.__closePlugins = null;
+}
 function openPlugins() {
-  let q = "";
-  let cat = "all";
-  const { bodyEl } = openModal({
-    title: "Plugins & tools",
-    wide: true,
-    body: (root) => renderPlugins(root, q, cat, (nq, nc) => {
-      q = nq;
-      cat = nc;
-      renderPlugins(root, q, cat);
-    }),
-    actions: [{ label: "Done", primary: true }],
-  });
-  renderPlugins(bodyEl, q, cat);
-}
-function renderPlugins(root, q, cat) {
-  root.innerHTML = "";
-  const search = document.createElement("input");
-  search.type = "text";
-  search.placeholder = "Search tools…";
-  search.value = q;
-  const row = el("div", "chips");
-  for (const c of ["all", "computer", "browser", "network", "harness", "skill"]) {
-    const b = el("button", "chip" + (cat === c ? " on" : ""), c);
-    b.onclick = () => renderPlugins(root, q, c);
-    row.appendChild(b);
-  }
-  search.oninput = () => renderPlugins(root, search.value, cat);
-  root.append(field("Search", search), row);
-  const grid = el("div", "plugin-grid");
-  const items = [
-    { name: "hypruse", kind: "computer", icon: "▣", desc: "Screenshot, click, type and window control on this Hyprland laptop. Serialized behind a visible lock." },
-    { name: "Obscura", kind: "browser", icon: "◎", desc: "Agent browser with its own profile per bot. The primary web lane." },
-    { name: "Chrome DevTools", kind: "browser", icon: "◍", desc: "Backup lane on your real Chromium: logins, uploads, dialogs, multi-tab." },
-    { name: "Bot network", kind: "network", icon: "⇄", desc: "bot_roster and bot_message: DM another bot, ask its memory, hand off work." },
-    { name: "Composio", kind: "network", icon: "✉", desc: "Email and account access, one isolated entity per bot." },
-    { name: "Pi subagents", kind: "harness", icon: "⧉", desc: "Already installed in your Pi setup; available inside API bots." },
-    { name: "Council", kind: "skill", icon: "★", desc: "Seats review a work product and score it until your target is reached." },
-    { name: "Isolation guard", kind: "skill", icon: "⛨", desc: "Blocks any tool call that would reach another bot's private folder." },
+  closePlugins();
+  const screen = el("div", "pl-screen scrim");
+  screen.innerHTML = `
+    <div class="pl-dialog" role="dialog" aria-label="Plugins">
+      <button class="pl-close" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+      <h2 class="pl-title">Plugins</h2>
+      <div class="pl-installed" id="pl-installed">
+        <span class="pl-inst i1"><svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor"><path d="M6.2 15h8.1a3.2 3.2 0 0 0 .5-6.36 4.6 4.6 0 0 0-8.9-1.2A3.8 3.8 0 0 0 6.2 15z"/></svg></span>
+        <span class="pl-inst i2"><i></i></span>
+        <span class="pl-inst i3"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3a7 7 0 1 0 7 7h-7V3z"/></svg></span>
+        <span class="pl-inst i4"><svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M11 2 4 11h5l-1 7 8-10h-5l0-6z"/></svg></span>
+        <span class="pl-inst-label" id="pl-inst-count">6 installed</span>
+        <svg class="pl-chev" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4.2 2.4 7.8 6l-3.6 3.6"/></svg>
+      </div>
+      <label class="pl-search">
+        <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 14 14" stroke-linecap="round"/></svg>
+        <input type="text" placeholder="Search plugins" aria-label="Search plugins" />
+      </label>
+      <div class="pl-chips">
+        ${["All","Featured","Team plugins","Agent Orchestration","Canvas","Customer Support","Data Analytics","Design",
+           "Finance And Legal","Inbox And Collaboration","Infrastructure","MCP","Payments","Productivity","Research",
+           "Sales","Scheduling"].map((c,i)=>`<button class="pl-chip${i===0?" on":""}">${c}</button>`).join("")}
+      </div>
+      <div class="pl-feat-head"><span>Featured</span><button class="pl-viewall">View all</button></div>
+      <div class="pl-grid pl-feat-grid" id="pl-feat"></div>
+      <div class="pl-team-head">Team plugins</div>
+      <div class="pl-grid pl-team-grid" id="pl-team"></div>
+    </div>`;
+  document.body.appendChild(screen);
+  const featured = [
+    { name:"Gmail", desc:"Search, read, draft, and manage email.", tags:"featured inbox collaboration productivity email", icon:'<svg viewBox="0 0 48 36" width="46" height="35"><path d="M3 8 24 24 45 8v22a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" fill="#fff"/><path d="M3 8 24 24 45 8" fill="none" stroke="#ea4335" stroke-width="6" stroke-linejoin="round"/><path d="M3 8v22M45 8v22" stroke="#4285f4" stroke-width="6"/><path d="M3 8l21 16L45 8" fill="none" stroke="#ea4335" stroke-width="3"/></svg>', cls:"gmail" },
+    { name:"Google Calendar", desc:"Search events and schedule meetings.", tags:"featured productivity scheduling calendar", icon:'<span class="pl-cal">31</span>' },
+    { name:"Google Drive", desc:"Search, read, create, and share files.", tags:"featured productivity infrastructure files", icon:'<svg viewBox="0 0 44 42" width="43" height="41"><path d="M14 2h16l13 23H27z" fill="#fbbc04"/><path d="M14 2 0 25l8 14 13-23z" fill="#34a853"/><path d="M8 39h28l8-14H13z" fill="#4285f4"/></svg>' },
+    { name:"Granola", desc:"Your meetings in your workflow. Granola keeps every call and notes linked.", tags:"featured inbox collaboration productivity meetings", icon:'<span class="pl-granola"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#2e581f" stroke-width="2"><path d="M12 3a9 9 0 1 0 9 9h-9V3z"/><path d="M12 8a4 4 0 1 0 4 4h-4V8z"/></svg></span>' },
   ];
-  for (const it of items) {
-    if (cat !== "all" && it.kind !== cat) continue;
-    if (q && !(it.name + it.desc).toLowerCase().includes(q.toLowerCase())) continue;
-    const card = el("div", "plugin");
-    card.innerHTML = `
-      <div class="plugin-head"><span class="plugin-ico">${it.icon}</span><b>${it.name}</b></div>
-      <p>${it.desc}</p>
-      <div class="plugin-foot"><span class="cc-badge">${it.kind}</span>
-        <button class="btn add">${it.kind === "skill" || it.kind === "network" ? "Built in" : "Per bot"}</button></div>`;
-    grid.appendChild(card);
-  }
-  root.appendChild(grid);
-  root.appendChild(el("div", "muted", "Every bot gets the three computer lanes plus the bot network by default. Toggle per bot in Edit → Tools & MCPs."));
+  const team = [
+    { name:"claude-opus-4-5-migration", desc:"Migrate your code and prompts from Sonnet and earlier Opus models.", tags:"team agent orchestration developer", tile:"C", team:true },
+    { name:"frontend-design", desc:"Create distinctive, production-grade frontend interfaces.", tags:"team design canvas developer", tile:"F", team:true },
+  ];
+  const featEl = screen.querySelector("#pl-feat");
+  const teamEl = screen.querySelector("#pl-team");
+  const makeItem = (it) => {
+    const row = el("div", "pl-item");
+    row.dataset.tags = it.tags;
+    row.dataset.name = (it.name + " " + it.desc).toLowerCase();
+    const ico = el("span", "pl-ico" + (it.team ? " tile" : ""));
+    ico.innerHTML = it.team ? `<span class="pl-team-tile">${it.tile}</span>` : it.icon;
+    const txt = el("div", "pl-txt");
+    const title = el("div", "pl-item-title");
+    title.innerHTML = `<b>${it.name}</b>${it.team ? '<span class="pl-team-badge"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6" cy="5.5" r="2.2"/><path d="M2 12.5c.5-2 2-3 4-3s3.5 1 4 3"/><circle cx="11" cy="6" r="1.7"/><path d="M10.3 9.7c1.7.2 3 1.1 3.5 2.8"/></svg>Team</span>' : ""}`;
+    txt.append(title, el("p", "", it.desc));
+    const btn = el("button", "pl-add", "Add");
+    btn.onclick = () => {
+      const added = btn.classList.toggle("added");
+      btn.textContent = added ? "Added" : "Add";
+    };
+    row.append(ico, txt, btn);
+    return row;
+  };
+  featured.forEach((it) => featEl.appendChild(makeItem(it)));
+  team.forEach((it) => teamEl.appendChild(makeItem(it)));
+  const search = screen.querySelector(".pl-search input");
+  const chips = [...screen.querySelectorAll(".pl-chip")];
+  let activeCat = "All";
+  const apply = () => {
+    const q = search.value.trim().toLowerCase();
+    const catKey = activeCat.toLowerCase();
+    screen.querySelectorAll(".pl-item").forEach((row) => {
+      const matchQ = !q || row.dataset.name.includes(q);
+      const matchC = activeCat === "All" || catKey === "featured" ? true : row.dataset.tags.includes(catKey);
+      row.style.display = matchQ && matchC ? "" : "none";
+    });
+  };
+  search.oninput = apply;
+  chips.forEach((b) => {
+    b.onclick = () => {
+      chips.forEach((x) => x.classList.toggle("on", x === b));
+      activeCat = b.textContent;
+      apply();
+    };
+  });
+  screen.addEventListener("click", (e) => { if (e.target === screen) closePlugins(); });
+  screen.querySelector(".pl-close").onclick = closePlugins;
+  window.__closePlugins = closePlugins;
 }
-
 // ── groups ────────────────────────────────────────────────────────────
 async function openGroups(opts = {}) {
   const { groups } = await api("/api/groups");
