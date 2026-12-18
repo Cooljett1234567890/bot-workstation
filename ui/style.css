@@ -945,15 +945,15 @@ body.onboarding #app { visibility: hidden; }
 .set-dev-txt b { font-size: 12.5px; line-height: 16px; font-weight: 500; color: #ededed; }
 .set-dev-txt span { font-size: 12px; line-height: 16px; color: #a3a3a3; padding-left: 9px; text-indent: -9px; }
 .set-sec { position: relative; top: -1px; margin: 23px 0 4px 12px; font-size: 11px; line-height: 16px; font-weight: 500; color: #8d8d8d; }
-.set-messages { height: 113px; padding: 9px 13px 0 12px; display: flex; flex-direction: column; }
+.set-messages { height: 113px; padding: 9px 14px 0 12px; display: flex; flex-direction: column; }
 .set-trow { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 49px; }
 .set-trow > div { min-width: 0; }
 .set-trow b { display: block; font-size: 12px; line-height: 15px; font-weight: 500; color: #ececec; }
 .set-trow p { margin: 1px 0 0; font-size: 12px; line-height: 15px; color: #a3a3a3; letter-spacing: .005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.set-switch { position: relative; width: 30px; height: 18px; border-radius: 9px; border: 0; padding: 0; background: #353535; flex: none; cursor: pointer; }
-.set-switch span { position: absolute; top: 2px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fafafa; transition: left .15s ease; }
+.set-switch { position: relative; width: 27px; height: 18px; border-radius: 9px; border: 0; padding: 0; background: #292929; flex: none; cursor: pointer; margin-top: -4px; }
+.set-switch span { position: absolute; top: 2px; left: 2px; width: 13.5px; height: 13.5px; border-radius: 50%; background: #fafafa; transition: left .15s ease; }
 .set-switch.on { background: #6f6f6f; }
-.set-switch.on span { left: 13px; }
+.set-switch.on span { left: 11px; }
 .set-unavail { height: 47px; display: flex; align-items: center; padding: 0 13px 0 12px; font-size: 12.2px; color: #e2e2e2; }
 .set-updates { height: 166px; padding: 17px 13px 0 12px; display: flex; flex-direction: column; }
 .set-urow { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
@@ -964,7 +964,7 @@ body.onboarding #app { visibility: hidden; }
 .set-refresh svg { width: 12px; height: 12px; }
 .set-btn {
   height: 25px; min-width: 63px; padding: 0 12px; border: 0; border-radius: 8px; background: #232323;
-  color: #8e8e8e; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; flex: none;
+  color: #5d5d5d; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; flex: none;
   align-self: center; margin-top: 0; margin-right: -4px;
 }
 .set-resetrow { margin-top: 20px; }

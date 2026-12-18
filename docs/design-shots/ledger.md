@@ -208,7 +208,13 @@ y119–182 / 226–338 / 382–428 / 472–637; content rows 246–254, 262–27
 609–620; red button x931–981 (r70 shift) vs REF x931–981; update text wraps
 after "installed apps" with line 1 right edge 899 vs REF 903.
 
-Open: 0 (baseline 8 → 0, cited `round-71-settings.png`).
+Round-72 closed capy's r71 deltas: switch track `#353535`→`#292929` (probe 41 vs
+REF 40–41), switch 27×18 at x954–980 y249–266 with knob x956–969 y251–263
+(REF x954–980 y249–266, knob x956–968 y251–264), Update label `#8e8e8e`→`#5d5d5d`
+(probe max 93 = REF max 93). Judges r71: omni 10, super-vl 10, capy 9 (both
+capy deltas probe-confirmed and fixed r72).
+
+Open: 0 (baseline 8 → 0, cited `round-72-settings.png`).
 
 ## Colour (dark theme)
 
