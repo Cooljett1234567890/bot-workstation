@@ -31,6 +31,9 @@ const S = {
   settings: JSON.parse(localStorage.getItem("botws.settings") || "{}"),
   groups: [],
   activeGroup: null,
+  queues: {},
+  notifications: [],
+  notifOpen: false,
 };
 
 // Distinct avatar per bot: a deterministic colour + glyph pair derived from the bot
@@ -72,7 +75,9 @@ function onEvent(ev) {
     case "hello":
       S.drivers = ev.drivers;
       S.bots = ev.bots;
+      S.queues = ev.queues || {};
       renderBots();
+      renderQueue();
       break;
     case "bots-changed":
       reloadBots();
@@ -90,7 +95,11 @@ function onEvent(ev) {
       pushCouncil(ev);
       break;
     case "error":
-      if (ev.botId === S.active) toast(ev.error || "error", "err");
+      if (ev.error !== "cancelled") notify({ title: "Send failed", text: ev.error || "error", botId: ev.botId, level: "error" });
+      break;
+    case "queue":
+      S.queues[ev.botId] = { items: ev.items || [], running: ev.running || null, max: ev.max };
+      if (ev.botId === S.active) renderQueue();
       break;
     case "terminal-data":
       termWrite(ev.data);
@@ -132,7 +141,12 @@ function onBotEvent(ev) {
     if (ev.botId === S.active) renderHead();
   }
   if (ev.type === "notice") {
-    if (ev.botId === S.active) pushNotice(ev.text, ev.level);
+    if (ev.botId === S.active) {
+      pushNotice(ev.text, ev.level);
+      if (ev.level === "error" || ev.level === "warn") notify({ title: bot?.name || "Bot", text: ev.text, botId: ev.botId, level: ev.level, quietToast: true });
+    } else if (ev.level === "error" || ev.level === "warn") {
+      notify({ title: bot?.name || "Bot", text: ev.text, botId: ev.botId, level: ev.level });
+    }
     return;
   }
   if (ev.type === "tool") {
@@ -148,10 +162,28 @@ function onBotEvent(ev) {
     if (bot && ev.type === "message") {
       bot.lastMessage = ev.message?.text?.slice(0, 90) || bot.lastMessage;
       renderBots();
+      if (ev.message?.role === "assistant" && String(ev.message.text || "").trim()) {
+        notify({
+          title: `${bot.name} replied`,
+          text: String(ev.message.text).replace(/\s+/g, " ").slice(0, 180),
+          botId: ev.botId,
+          level: "info",
+        });
+      }
     }
     return;
   }
-  if (ev.conversationId && S.conversation && ev.conversationId !== S.conversation) return;
+  if (ev.conversationId && S.conversation && ev.conversationId !== S.conversation) {
+    if (ev.type === "message" && ev.message?.role === "assistant" && String(ev.message.text || "").trim()) {
+      notify({
+        title: `${bot?.name || "Bot"} replied in another conversation`,
+        text: String(ev.message.text).replace(/\s+/g, " ").slice(0, 180),
+        botId: ev.botId,
+        level: "info",
+      });
+    }
+    return;
+  }
 
   switch (ev.type) {
     case "delta_start":
@@ -430,6 +462,7 @@ async function selectBot(botId) {
     S.messages = messages.map((m) => (m.kind === "message" ? m : m));
   }
   renderThread();
+  renderQueue();
   loadFiles();
   loadWebPane();
   renderHead();
@@ -645,6 +678,135 @@ function pushNotice(text, level) {
   n.style.margin = "0 0 12px";
   t.appendChild(n);
   if (wasNear) t.scrollTop = t.scrollHeight;
+}
+
+// ── send queue (server-side, per bot) ────────────────────────────────
+function renderQueue() {
+  const box = $("#queue");
+  if (!box) return;
+  const items = S.queues[S.active]?.items || [];
+  box.innerHTML = "";
+  for (const it of items) {
+    const row = el("div", "queue-item");
+    row.dataset.queueId = it.id;
+    row.append(el("span", "queue-text", `Queued · ${it.text || ""}`));
+    const x = el("button", "queue-x", "×");
+    x.type = "button";
+    x.title = "Cancel queued message";
+    x.setAttribute("aria-label", "Cancel queued message");
+    x.onclick = () => { send({ kind: "queue-cancel", botId: S.active, itemId: it.id }); };
+    row.appendChild(x);
+    box.appendChild(row);
+  }
+}
+
+// ── in-app notifications + keyboard help ─────────────────────────────
+function ensureAuxUi() {
+  if (!document.getElementById("notif-panel")) {
+    const panel = el("aside", "aux-panel");
+    panel.id = "notif-panel";
+    panel.hidden = true;
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Notifications");
+    panel.innerHTML = `<div class="aux-head"><b>Notifications</b><button type="button" class="aux-clear" id="notif-clear">Clear all</button><button type="button" class="aux-close" id="notif-close" aria-label="Close notifications">×</button></div><div class="aux-list" id="notif-list"></div>`;
+    document.body.appendChild(panel);
+    panel.querySelector("#notif-clear").onclick = () => { S.notifications = []; renderNotifications(); };
+    panel.querySelector("#notif-close").onclick = () => closeNotifications();
+  }
+  if (!document.getElementById("shortcut-panel")) {
+    const panel = el("aside", "aux-panel aux-help");
+    panel.id = "shortcut-panel";
+    panel.hidden = true;
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Keyboard shortcuts");
+    const rows = [
+      ["Ctrl / ⌘ K", "Search bots"],
+      ["Ctrl / ⌘ N", "New bot"],
+      ["Alt ↑ / Alt ↓", "Previous / next bot"],
+      ["Ctrl / ⌘ Shift M", "Focus message composer"],
+      ["Ctrl / ⌘ Shift U", "Toggle notifications"],
+      ["Ctrl / ⌘ /", "Toggle this shortcut list"],
+      ["Esc", "Close panels and dialogs"],
+    ];
+    panel.innerHTML = `<div class="aux-head"><b>Keyboard shortcuts</b><button type="button" class="aux-close" id="shortcut-close" aria-label="Close shortcuts">×</button></div><div class="aux-list">${rows.map(([k, d]) => `<div class="aux-row"><kbd>${escapeHtml(k)}</kbd><span>${escapeHtml(d)}</span></div>`).join("")}</div>`;
+    document.body.appendChild(panel);
+    panel.querySelector("#shortcut-close").onclick = () => closeShortcuts();
+  }
+}
+
+function notify({ title, text, botId = null, level = "info", quietToast = false }) {
+  ensureAuxUi();
+  const n = { id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, title, text, botId, level, at: new Date().toISOString() };
+  S.notifications.unshift(n);
+  S.notifications = S.notifications.slice(0, 40);
+  renderNotifications();
+  if (!quietToast) toast(text || title, level === "error" ? "err" : "ok");
+}
+
+function renderNotifications() {
+  ensureAuxUi();
+  const list = document.getElementById("notif-list");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!S.notifications.length) {
+    list.appendChild(el("div", "aux-empty", "Nothing yet."));
+    return;
+  }
+  for (const n of S.notifications) {
+    const row = el("button", "notif-item " + (n.level || "info"));
+    row.type = "button";
+    row.dataset.notifId = n.id;
+    row.append(el("b", "notif-title", n.title || "Notification"));
+    row.append(el("span", "notif-text", n.text || ""));
+    row.onclick = () => {
+      if (n.botId) {
+        const b = S.bots.find((x) => x.id === n.botId);
+        if (b) { S.activeGroup = null; selectBot(n.botId); }
+      }
+      closeNotifications();
+    };
+    list.appendChild(row);
+  }
+}
+
+function toggleNotifications() {
+  ensureAuxUi();
+  const panel = document.getElementById("notif-panel");
+  if (!panel) return;
+  S.notifOpen = panel.hidden;
+  panel.hidden = !panel.hidden;
+  if (S.notifOpen) closeShortcuts();
+  renderNotifications();
+}
+function closeNotifications() {
+  const panel = document.getElementById("notif-panel");
+  if (panel) panel.hidden = true;
+  S.notifOpen = false;
+}
+function toggleShortcuts() {
+  ensureAuxUi();
+  const panel = document.getElementById("shortcut-panel");
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (!panel.hidden) closeNotifications();
+}
+function closeShortcuts() {
+  const panel = document.getElementById("shortcut-panel");
+  if (panel) panel.hidden = true;
+}
+
+function isEditable(target) {
+  if (!target) return false;
+  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+}
+
+function switchBotBy(delta) {
+  if (!S.bots.length) return;
+  const i = Math.max(0, S.bots.findIndex((b) => b.id === S.active));
+  const next = S.bots[(i + delta + S.bots.length) % S.bots.length];
+  if (!next || next.id === S.active) return;
+  S.activeGroup = null;
+  selectBot(next.id);
 }
 
 function addToolCard(ev) {
@@ -1123,6 +1285,7 @@ async function primeLanePreview() {
 async function boot() {
   connect();
   bindChrome();
+  ensureAuxUi();
   const [{ bots }, { drivers }, { lanes }] = await Promise.all([api("/api/bots"), api("/api/drivers"), api("/api/lanes")]);
   S.drivers = drivers;
   S.lanes = lanes;
@@ -1204,10 +1367,36 @@ function bindChrome() {
     };
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeModal(); window.__closePlugins?.(); }
-    if (e.key === "n" && (e.metaKey || e.ctrlKey)) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === "Escape") {
+      closeModal();
+      window.__closePlugins?.();
+      closeNotifications();
+      closeShortcuts();
+    }
+    if (e.key === "n" && mod && !e.shiftKey) {
       e.preventDefault();
       openAddBot();
+    }
+    if (e.key.toLowerCase() === "u" && mod && e.shiftKey) {
+      e.preventDefault();
+      toggleNotifications();
+    }
+    if (e.key === "/" && mod) {
+      e.preventDefault();
+      toggleShortcuts();
+    }
+    if (e.key === "?" && !isEditable(e.target) && !mod) {
+      e.preventDefault();
+      toggleShortcuts();
+    }
+    if (e.key.toLowerCase() === "m" && mod && e.shiftKey) {
+      e.preventDefault();
+      $("#input")?.focus();
+    }
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      switchBotBy(e.key === "ArrowUp" ? -1 : 1);
     }
   });
 }

@@ -1625,3 +1625,54 @@ body.browser-chrome .traffic { z-index: 60; }
   font-size: 12px;
   line-height: 1.35;
 }
+
+/* ── send queue rows (only present while messages wait) ─────────────── */
+.queue-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.queue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-x {
+  flex: 0 0 auto; background: none; border: 0; color: var(--muted);
+  cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px;
+}
+.queue-x:hover { color: var(--fg); }
+
+/* ── in-app notifications + shortcut help (hidden until invoked) ────── */
+.aux-panel {
+  position: fixed; top: 16px; right: 16px; width: min(340px, calc(100vw - 32px));
+  max-height: min(460px, calc(100vh - 32px)); overflow: auto; z-index: 120;
+  background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 12px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .45); color: var(--fg);
+}
+.aux-panel[hidden] { display: none; }
+.aux-head {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  border-bottom: 1px solid var(--line); font-size: var(--fs-sm);
+}
+.aux-head b { flex: 1; font-weight: 600; }
+.aux-clear, .aux-close {
+  background: none; border: 0; color: var(--muted); cursor: pointer;
+  font-size: 12px; padding: 2px 4px; border-radius: 6px;
+}
+.aux-clear:hover, .aux-close:hover { color: var(--fg); background: var(--bg-4); }
+.aux-close { font-size: 16px; line-height: 1; }
+.aux-list { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.aux-empty { color: var(--muted); font-size: var(--fs-sm); padding: 6px 0; }
+.notif-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  text-align: left; background: var(--bg-3); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; color: var(--fg); cursor: pointer;
+  font: inherit;
+}
+.notif-item:hover { border-color: var(--line-strong); background: var(--bg-4); }
+.notif-item.error { border-color: rgba(255, 90, 90, .45); }
+.notif-item.warn { border-color: rgba(255, 180, 70, .4); }
+.notif-title { font-size: var(--fs-sm); font-weight: 600; }
+.notif-text { font-size: var(--fs-sm); color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+.aux-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  font-size: var(--fs-sm); color: var(--muted); padding: 4px 0;
+}
+.aux-row kbd {
+  font-family: var(--mono); font-size: var(--fs-caption); color: var(--fg);
+  background: var(--bg-3); border: 1px solid var(--line-strong);
+  border-radius: 6px; padding: 3px 7px; white-space: nowrap;
+}

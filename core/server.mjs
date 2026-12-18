@@ -22,6 +22,7 @@ import { composioStatus, connectToolkit, startConnectFlow } from "./composio.mjs
 import { terminalOpen, terminalWrite, terminalClose } from "./terminal.mjs";
 import { knownSite, openDedicated, profileState, obscuraProfileState, attachBrowserView } from "./browser.mjs";
 import { webInfo } from "./drivers/web.mjs";
+import { enqueue, cancelQueued, clearQueue, queueState, queueSnapshot, queueDepth, setQueueNotifier } from "./queue.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(__dirname, "..", "ui");
@@ -40,6 +41,8 @@ const messagesIndex = new Map(); // botId -> [messages] (in-memory mirror for th
 function broadcast(obj) {
   for (const s of sockets) s.send(obj);
 }
+
+setQueueNotifier((botId, state) => broadcast({ kind: "queue", botId, ...state }));
 
 function emitFor(botId, conversationId) {
   return (event) => {
@@ -70,21 +73,23 @@ function instanceFor(botId) {
 }
 
 
-export async function sendToBot(botId, text, { conversationId, images, groupId, from, quiet } = {}) {
-  const bot = store.getBot(botId);
-  const conv = conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
-  const inst = instanceFor(botId);
-  // rebind emitter to this conversation
-  inst.__ctx = inst.__ctx;
-  const emit = emitFor(botId, conv);
-  rebindEmit(inst, emit);
-  if (from && from !== "user") {
-    emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString(), from } });
-  } else if (!quiet) {
-    emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString() } });
-  }
-  const res = await inst.send({ conversationId: conv, text, images, groupId });
-  return { ...res, conversationId: conv };
+export function sendToBot(botId, text, { conversationId, images, groupId, from, quiet } = {}) {
+  return enqueue(botId, { text, conversationId, images, groupId }, async () => {
+    const bot = store.getBot(botId);
+    const conv = conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
+    const inst = instanceFor(botId);
+    // rebind emitter to this conversation
+    inst.__ctx = inst.__ctx;
+    const emit = emitFor(botId, conv);
+    rebindEmit(inst, emit);
+    if (from && from !== "user") {
+      emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString(), from } });
+    } else if (!quiet) {
+      emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString() } });
+    }
+    const res = await inst.send({ conversationId: conv, text, images, groupId });
+    return { ...res, conversationId: conv };
+  });
 }
 
 // Drivers get their emit from ctx at creation; we keep a tiny hook to retarget it.
@@ -181,7 +186,7 @@ server.on("upgrade", (req, socket) => {
   const client = upgrade(req, socket);
   if (!client) return;
   sockets.add(client);
-  client.send({ kind: "hello", drivers: driverCatalog(), bots: store.listBots().map(decorate) });
+  client.send({ kind: "hello", drivers: driverCatalog(), bots: store.listBots().map(decorate), queues: queueSnapshot() });
   client.onmessage = async (raw) => {
     let msg;
     try {
@@ -199,7 +204,12 @@ server.on("upgrade", (req, socket) => {
       await routeGroupMessage(msg.groupId, msg.text, msg.targetBotId, groupHooks);
       return client.send({ kind: "sent", groupId: msg.groupId });
     }
+    if (msg.kind === "queue-cancel") {
+      const removed = cancelQueued(msg.botId, msg.itemId);
+      return client.send({ kind: "queue-cancelled", botId: msg.botId, itemId: msg.itemId, removed });
+    }
     if (msg.kind === "stop") {
+      clearQueue(msg.botId);
       const inst = instances.get(msg.botId);
       if (inst?.stop) await inst.stop();
       return client.send({ kind: "stopped", botId: msg.botId });
@@ -261,6 +271,9 @@ async function api(req, res, url) {
       return json(res, 200, { ok: true });
     }
   }
+  m = p.match(/^\/api\/bots\/([^/]+)\/queue$/);
+  if (m && req.method === "GET") return json(res, 200, { botId: m[1], queue: queueState(m[1]) });
+  if (m && req.method === "DELETE") return json(res, 200, { botId: m[1], removed: clearQueue(m[1]), queue: queueState(m[1]) });
   m = p.match(/^\/api\/bots\/([^/]+)\/conversations$/);
   if (m) return json(res, 200, { conversations: store.conversations(m[1]) });
   m = p.match(/^\/api\/bots\/([^/]+)\/conversation\/([^/]+)$/);
@@ -416,6 +429,7 @@ function decorate(bot) {
   return {
     ...bot,
     status: inst?.status || "idle",
+    queueDepth: queueDepth(bot.id),
     lastMessage: (mem?.text || disk?.text || "").slice(0, 90),
     lastMessageAt: mem?.at || disk?.at || null,
     gatewayWarning: inst?.gatewayWarning ? inst.gatewayWarning() : null,
@@ -431,6 +445,7 @@ function clearOtherOrchestrators(keepId) {
 }
 
 async function disposeInstance(botId) {
+  clearQueue(botId);
   const inst = instances.get(botId);
   if (inst?.dispose) {
     try {
