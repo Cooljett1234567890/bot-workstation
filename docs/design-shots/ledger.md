@@ -376,3 +376,13 @@ _Live check `tools/live-check.mjs`: 22/22 passed at 05:0xZ; cited `round-85-muse
 | LIVE-009 | 86 | `tools/live-check.mjs` browser assertions replaced with live-frame, non-blank pixels, click, typing latency, wheel, cleanup and Open-window checks: **26/26 pass at 05:38Z**, 0 exceptions/console errors/failed HTTP | closed |
 
 _Open: screencast frames stop arriving in `/tmp/probe-input2` after the live-check Open-window test (0 vs ~200 frames; direct CDP override 664×718→447×696 confirmed) — fix in next commit. Cited `round-86-muse-live.png`._
+
+## Muse live-view stalls (round 87, open)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| LIVE-010 | 87 | UI/server queue stalls: `core/ws.mjs` gains reliable `notifyClose()` + `buffered`; `core/browser.mjs` coalesces screencast frames to newest at ~10 fps (final frame flushed, never dropped) and drops sends when WS backlog ≥600 kB | fixed |
+| LIVE-011 | 87 | Screencast lifecycle: explicit `Page.stopScreencast` on cleanup/start, start-before-viewport-override + `Page.bringToFront` for guaranteed first frame, 1.8 s no-frame watchdog forces repaint and restarts cast | fixed |
+| LIVE-012 | 87 | Probe interference: `tools/live-check.mjs` spawns/kills headless Chromium detached by process group (no strays), disables CDP Network before the browser pane (Network replayed screencast WS frames and starved input), single crop read at 850 ms | fixed |
+| LIVE-013 | 87 | Measured: probe-timing `keyMs 160 ms`; live-check g batch Run1 diff 30, Run2 26/26, Run3 missed tab click (retry/diag added), Run4 diff 30 + Muse `val:"zz"` + laterDiff 776 at 2287 ms; latest j batch 2/3 26/26, third diff -1 / laterMs 1829 | open |
+
+_Typing intermittently renders in Muse (`TEXTAREA val:"zz" focus:true`) while the app live image still shows the stale composer past 1.2 s; `img.decode()` frame pump tried and reverted; diagnose frame staleness next. GC- gate still awaits 2 of 3 r84 judges._

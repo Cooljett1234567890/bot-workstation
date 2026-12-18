@@ -26,13 +26,34 @@ class WsClient {
     this.buf = Buffer.alloc(0);
     this.alive = true;
     this.onmessage = null;
+    this.onclose = null;
+    this.notifiedClose = false;
     socket.on("data", (d) => {
       this.buf = Buffer.concat([this.buf, d]);
       this.drain();
     });
-    socket.on("close", () => (this.alive = false));
-    socket.on("error", () => (this.alive = false));
+    socket.on("end", () => {
+      this.alive = false;
+      try { socket.end(); } catch {}
+      this.notifyClose();
+    });
+    socket.on("close", () => {
+      this.alive = false;
+      this.notifyClose();
+    });
+    socket.on("error", () => {
+      this.alive = false;
+      this.notifyClose();
+    });
     socket.setNoDelay(true);
+  }
+  notifyClose() {
+    if (this.notifiedClose) return;
+    this.notifiedClose = true;
+    try { this.onclose?.(); } catch {}
+  }
+  get buffered() {
+    return this.socket?.writableLength || 0;
   }
   drain() {
     while (this.buf.length >= 2) {
@@ -88,6 +109,7 @@ class WsClient {
       this.socket.write(Buffer.concat([header, payload]));
     } catch {
       this.alive = false;
+      this.notifyClose();
     }
   }
   send(obj) {
@@ -98,5 +120,6 @@ class WsClient {
     try {
       this.socket.end();
     } catch {}
+    this.notifyClose();
   }
 }

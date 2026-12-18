@@ -26,10 +26,17 @@ const obs = spawn(
     `--user-data-dir=${PROFILE}`,
     "--window-size=1280,800", "about:blank",
   ],
-  { stdio: "ignore" }
+  { stdio: "ignore", detached: true }
 );
-process.on("exit", () => {
+let obsKilled = false;
+const killObs = () => {
+  if (obsKilled) return;
+  obsKilled = true;
+  try { process.kill(-obs.pid, "SIGKILL"); } catch {}
   try { obs.kill("SIGKILL"); } catch {}
+};
+process.on("exit", () => {
+  killObs();
   try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch {}
   fs.writeFileSync(OUT, JSON.stringify({ at: new Date().toISOString(), port: PORT, results }, null, 2));
 });
@@ -132,6 +139,7 @@ async function threadDims() {
   await send("Network.enable");
   await send("Page.navigate", { url: BASE });
   await sleep(2400);
+  await waitFor('document.querySelectorAll(".bot-row").length > 0', 5000);
 
   // 1) main layout + select a bot via real click
   const layout = await evalJs(`(()=>{const pane=document.querySelector('#chat-pane'); const app=document.querySelector('#app'); return {paneH:pane?.clientHeight, winH:innerHeight, appSH:app?.scrollHeight, paneOverflow:getComputedStyle(pane).overflowY};})()`);
@@ -216,7 +224,20 @@ async function threadDims() {
 
     // Browser panel for a web bot: live CDP screencast (no iframe), with real
     // mouse/keyboard/wheel input forwarded to the dedicated Muse window.
+    // Stop mirroring Network events: with Network enabled, CDP replays every
+    // screencast WebSocket frame back to this probe and starves input dispatch.
+    await send("Network.disable");
     await mouseClick('.tab[data-tab="browser"]');
+    await sleep(250);
+    let tabActive = await evalJs(`document.querySelector('.tab.active')?.dataset.tab || null`);
+    if (tabActive !== "browser") {
+      const tabInfo = await rect('.tab[data-tab="browser"]');
+      console.log("DIAG tab click missed", JSON.stringify({ tabActive, tabInfo }));
+      await mouseClick('.tab[data-tab="browser"]');
+      await sleep(250);
+      tabActive = await evalJs(`document.querySelector('.tab.active')?.dataset.tab || null`);
+      console.log("DIAG retry tabActive", tabActive);
+    }
     const liveReady = await waitFor(`(()=>{const d=window.__webViewDebug?.(); const img=document.querySelector('#web-live-img'); const ov=document.querySelector('#web-live-overlay'); return d && d.live && d.connected && d.frames>2 && img && img.naturalWidth>0 && ov && ov.hidden ? d : null;})()`, 20000);
     check("Browser panel streams live Muse frames over CDP", !!liveReady, JSON.stringify(liveReady));
     const pane = await evalJs(`(()=>{const p=document.querySelector('#pane-browser'); if(!p) return null; const f=p.querySelector('iframe'); const btn=document.querySelector('#web-dedicated'); const br=btn?.getBoundingClientRect(); const img=document.querySelector('#web-live-img'); const ir=img?.getBoundingClientRect(); return {iframe:!!f, status:document.querySelector('#web-live-status')?.textContent.trim()||'', overlayHidden:!!document.querySelector('#web-live-overlay')?.hidden, btn:btn?.textContent.trim()||'', btnVisible:!!btn&&btn.offsetParent!==null, btnW:br?Math.round(br.width):0, btnH:br?Math.round(br.height):0, imgW:ir?Math.round(ir.width):0, imgH:ir?Math.round(ir.height):0, cardHidden:!!document.querySelector('#web-card')?.hidden};})()`);
@@ -235,25 +256,47 @@ async function threadDims() {
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: cx, y: cy, button: "left", clickCount: 1 });
     await sleep(500);
     const dMouse = await evalJs(`window.__webViewDebug()`);
-    await evalJs(`(()=>{const img=document.querySelector('#web-live-img'); const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; const x=c.getContext('2d'); x.drawImage(img,0,0); window.__liveSnap=new Uint8ClampedArray(x.getImageData(0,0,c.width,c.height).data); return true;})()`);
-    const diffComposerExpr = `(()=>{const img=document.querySelector('#web-live-img'); const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; const x=c.getContext('2d'); x.drawImage(img,0,0); const d=x.getImageData(0,0,c.width,c.height).data; const a=window.__liveSnap; if(!a||a.length!==d.length) return -1; const w=c.width, h=c.height; const y0=Math.floor(h*0.80), y1=Math.ceil(h*0.92), x0=Math.floor(w*0.04), x1=Math.ceil(w*0.92); let n=0; for(let y=y0;y<y1;y++){ for(let x2=x0;x2<x1;x2++){ const i=(y*w+x2)*4; if(Math.abs(d[i]-a[i])>18||Math.abs(d[i+1]-a[i+1])>18||Math.abs(d[i+2]-a[i+2])>18) n++; } } return n;})()`;
+    const cropExpr = (store) => `(()=>{const img=document.querySelector('#web-live-img'); const w=img.naturalWidth, h=img.naturalHeight; const sx=Math.floor(w*0.04), sy=Math.floor(h*0.80), sw=Math.ceil(w*0.92)-sx, sh=Math.ceil(h*0.92)-sy; const c=document.createElement('canvas'); c.width=sw;c.height=sh; const x=c.getContext('2d'); x.drawImage(img,sx,sy,sw,sh,0,0,sw,sh); ${store ? "window.__liveSnap=new Uint8ClampedArray(x.getImageData(0,0,sw,sh).data); return {w:sw,h:sh};" : "const d=x.getImageData(0,0,sw,sh).data; const a=window.__liveSnap; if(!a||a.length!==d.length) return -1; let n=0; for(let i=0;i<d.length;i+=4){ if(Math.abs(d[i]-a[i])>18||Math.abs(d[i+1]-a[i+1])>18||Math.abs(d[i+2]-a[i+2])>18) n++; } return n;"}})()`;
+    await evalJs(cropExpr(true));
+    const diffComposerExpr = cropExpr(false);
     const tType = Date.now();
     for (const ch of "zz") {
       await send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, code: "KeyZ", text: ch, unmodifiedText: ch, windowsVirtualKeyCode: 90, nativeVirtualKeyCode: 90 });
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch, code: "KeyZ", windowsVirtualKeyCode: 90, nativeVirtualKeyCode: 90 });
       await sleep(45);
     }
-    let diff1 = 0;
-    while (Date.now() - tType < 2500) {
-      diff1 = await evalJs(diffComposerExpr).catch(() => 0);
-      if (diff1 > 80) break;
-      await sleep(70);
-    }
-    const typeLatency = Date.now() - tType;
+    const tKeys = Date.now();
+    // Take one crop read at the 1.0 s mark instead of hammering canvas reads in a
+    // loop; continuous drawImage polling starves the app page's frame decoder and
+    // measures the probe, not the app.
+    await sleep(Math.max(0, 850 - (Date.now() - tType)));
+    const tBeforeRead = Date.now();
+    const diff1 = await evalJs(diffComposerExpr).catch(() => 0);
+    const tRead = Date.now();
+    const typeLatency = tRead - tType;
     const dKeys = await evalJs(`window.__webViewDebug()`);
     const snap1 = await evalJs(snapExpr);
     check("Mouse click reaches Muse through the live pane", dMouse && dMouse.sentMouse >= 3, JSON.stringify(dMouse));
-    check("Typing renders in Muse's composer within 1.2s", dKeys && dKeys.sentKeys >= 4 && dKeys.frames > dMouse.frames && snap1 && snap1.hash !== snap0.hash && diff1 > 80 && typeLatency < 1200, JSON.stringify({ sentKeys: dKeys?.sentKeys, frames: `${dMouse?.frames} -> ${dKeys?.frames}`, composerDiffPixels: diff1, latencyMs: typeLatency }));
+    if (diff1 <= 80) {
+      try {
+        const br2 = await httpJson(`/api/bots/${webBot.id}/browser`);
+        const mp = br2.json?.profile?.port;
+        const list2 = await (await fetch(`http://127.0.0.1:${mp}/json/list`)).json();
+        const pg2 = list2.find((x) => x.type === "page");
+        const mws = new WebSocket(pg2.webSocketDebuggerUrl);
+        await new Promise((r) => (mws.onopen = r));
+        const mv = await new Promise((res) => {
+          mws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) res(m.result?.result?.value); };
+          mws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(()=>{const a=document.activeElement; return {tag:a?.tagName, val:a?.value, ph:a?.getAttribute?.('placeholder'), focus:document.hasFocus()};})()`, returnByValue: true } }));
+        });
+        mws.close();
+        await sleep(500);
+        const diffLater = await evalJs(diffComposerExpr).catch(() => 0);
+        const laterDbg = await evalJs(`window.__webViewDebug()`);
+        console.log("DIAG typing low diff; muse", JSON.stringify(mv), "laterDiff", diffLater, "laterFrames", laterDbg?.frames, "laterMs", Date.now() - tType);
+      } catch (e) { console.log("DIAG muse inspect failed", e.message); }
+    }
+    check("Typing renders in Muse's composer within 1.2s", dKeys && dKeys.sentKeys >= 4 && dKeys.frames > dMouse.frames && snap1 && snap1.hash !== snap0.hash && diff1 > 80 && typeLatency < 1200, JSON.stringify({ sentKeys: dKeys?.sentKeys, frames: `${dMouse?.frames} -> ${dKeys?.frames}`, composerDiffPixels: diff1, latencyMs: typeLatency, keyMs: tKeys - tType, waitMs: tBeforeRead - tKeys, readMs: tRead - tBeforeRead }));
 
     // Wheel scroll inside the live view changes the rendered page.
     await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: imgRect.x + imgRect.w / 2, y: imgRect.y + imgRect.h / 2, deltaX: 0, deltaY: 360 });
@@ -289,11 +332,11 @@ async function threadDims() {
   const failed = results.filter((r) => !r.pass);
   console.log(`\n${results.length - failed.length}/${results.length} live checks passed${failed.length ? " — FAILED: " + failed.map((f) => f.name).join("; ") : ""}`);
   ws.close();
-  obs.kill("SIGKILL");
+  killObs();
   await sleep(100);
   process.exit(failed.length ? 1 : 0);
 })().catch((e) => {
   console.error("LIVE CHECK ERROR:", e.stack || e.message);
-  try { obs.kill("SIGKILL"); } catch {}
+  try { killObs(); } catch {}
   process.exit(2);
 });

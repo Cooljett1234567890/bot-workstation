@@ -282,6 +282,25 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
       }
     });
 
+  let lastFrameSent = 0;
+  let framesSeen = 0;
+  let latestFrame = null;
+  let frameTimer = null;
+  const flushFrame = () => {
+    frameTimer = null;
+    if (!alive || !client.alive || !latestFrame) return;
+    const now = Date.now();
+    const wait = 100 - (now - lastFrameSent);
+    if (wait > 0) {
+      frameTimer = setTimeout(flushFrame, wait);
+      return;
+    }
+    const f = latestFrame;
+    latestFrame = null;
+    if (client.buffered && client.buffered >= 600000) return;
+    lastFrameSent = now;
+    client.send({ kind: "browser-frame", data: f.data, w: f.w, h: f.h, ts: f.ts });
+  };
   cdp.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
@@ -293,38 +312,52 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     }
     if (m.method === "Page.screencastFrame") {
       const p = m.params || {};
-      if (client.alive) {
-        client.send({
-          kind: "browser-frame",
-          data: p.data,
-          w: p.metadata?.deviceWidth || 0,
-          h: p.metadata?.deviceHeight || 0,
-          ts: p.metadata?.timestamp || Date.now(),
-        });
-      }
+      framesSeen++;
+      // Coalesce to the newest frame at ~10 fps; never drop the final frame of
+      // a burst (a skipped keystroke frame would hide typed text until the next
+      // repaint), and skip sends when the UI socket is backlogged.
+      latestFrame = {
+        data: p.data,
+        w: p.metadata?.deviceWidth || 0,
+        h: p.metadata?.deviceHeight || 0,
+        ts: p.metadata?.timestamp || Date.now(),
+      };
+      if (!frameTimer) flushFrame();
       cdpSend("Page.screencastFrameAck", { sessionId: p.sessionId });
     }
   };
 
   let alive = true;
+  let closingTimer = null;
   const cleanup = () => {
     if (!alive) return;
     alive = false;
     clearInterval(watch);
-    try { cdp.close(); } catch {}
+    clearTimeout(closingTimer);
+    clearTimeout(frameTimer);
+    frameTimer = null;
+    latestFrame = null;
+    // Stop the screencast explicitly. Leaving a session attached can make
+    // Chromium deliver stale frames (or none) to the next viewer.
+    try {
+      const id = ++cid;
+      cdp.send(JSON.stringify({ id, method: "Page.stopScreencast", params: {} }));
+    } catch {}
+    closingTimer = setTimeout(() => { try { cdp.close(); } catch {} }, 120);
   };
   const watch = setInterval(() => {
-    if (!client.alive) {
-      cleanup();
-      try { client.close(); } catch {}
-    }
+    if (!client.alive) cleanup();
   }, 400);
   cdp.onclose = () => {
+    if (!alive) return;
     alive = false;
     clearInterval(watch);
+    clearTimeout(closingTimer);
+    clearTimeout(frameTimer);
     try { client.send({ kind: "browser-view", state: "closed" }); } catch {}
     try { client.close(); } catch {}
   };
+  client.onclose = cleanup;
 
   const viewW = Math.max(200, Math.min(1400, Math.round(Number(width) || 420)));
   const viewH = Math.max(200, Math.min(1600, Math.round(Number(height) || 640)));
@@ -332,9 +365,6 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
   await cdpSend("Page.enable");
   await cdpSend("Page.bringToFront");
   await cdpSend("Emulation.setFocusEmulationEnabled", { enabled: true });
-  await cdpSend("Emulation.setDeviceMetricsOverride", {
-    width: viewW, height: viewH, deviceScaleFactor: 1, mobile: false,
-  });
   let atSite = false;
   try {
     const t = new URL(target.url);
@@ -342,12 +372,47 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     atSite = t.hostname.replace(/^www\./, "") === w.hostname.replace(/^www\./, "");
   } catch {}
   if (!atSite) await cdpSend("Page.navigate", { url });
-  const startRes = await cdpSend("Page.startScreencast", { format: "jpeg", quality: 70, everyNthFrame: 1 });
+  // Clear any stale screencast from a previous viewer before starting ours.
+  await cdpSend("Page.stopScreencast", {});
+  await sleep(60);
+  const startCast = () => cdpSend("Page.startScreencast", { format: "jpeg", quality: 60, everyNthFrame: 1 });
+  let startRes = await startCast();
+  if (startRes?.error) {
+    await sleep(150);
+    await cdpSend("Page.stopScreencast", {});
+    await sleep(60);
+    startRes = await startCast();
+  }
+  // Apply the viewport size AFTER starting the screencast so the resulting
+  // layout/paint damage guarantees at least one frame even if the page was
+  // already idle when the cast began.
+  await cdpSend("Emulation.setDeviceMetricsOverride", {
+    width: viewW, height: viewH, deviceScaleFactor: 1, mobile: false,
+  });
+  await cdpSend("Page.bringToFront");
+  // Watchdog: if an idle page still produced no frame, force a one-pixel
+  // viewport repaint to kick the compositor.
+  setTimeout(async () => {
+    if (!alive || !client.alive || framesSeen > 0) return;
+    await cdpSend("Page.stopScreencast", {});
+    await sleep(60);
+    await cdpSend("Emulation.setDeviceMetricsOverride", { width: viewW, height: viewH + 1, deviceScaleFactor: 1, mobile: false });
+    await sleep(80);
+    await cdpSend("Emulation.setDeviceMetricsOverride", { width: viewW, height: viewH, deviceScaleFactor: 1, mobile: false });
+    await cdpSend("Page.bringToFront");
+    const rr = await startCast();
+    if (rr?.error && client.alive) {
+      client.send({ kind: "browser-view", state: "error", error: rr.error.message || "Could not start live view" });
+    }
+  }, 1800);
   if (client.alive) {
-    client.send({
-      kind: "browser-view", state: "live", port: r.port, width: viewW, height: viewH, url,
-      error: startRes?.error?.message || undefined,
-    });
+    if (startRes?.error) {
+      client.send({ kind: "browser-view", state: "error", error: startRes.error.message || "Could not start live view" });
+    } else {
+      client.send({
+        kind: "browser-view", state: "live", port: r.port, width: viewW, height: viewH, url,
+      });
+    }
   }
 
   client.onmessage = async (raw) => {
