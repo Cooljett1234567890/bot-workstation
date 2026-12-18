@@ -411,7 +411,15 @@ _All round-87 live-view checks pass deterministically; GC- gate still awaits 2 o
 | GC-011 | 90 | Modal scrim opacity too weak (REF-12 ≈0.80 black; capy r89 measured our 0.62 / sidebar bed luma 6 vs 3): `.set-scrim { background: rgba(0,0,0,.80) }`; measured sidebar bed scrim result 3 luma = REF-12 3 | closed |
 | GC-012 | 90 | Scrim dimmed the OS window chrome traffic lights (REF-12 leaves them at full brightness above the overlay; capy r89 measured ours at ≈0.37×): `body.browser-chrome .traffic { z-index: 60 }` above the z-50 scrim; measured full-brightness triplet (36,182,58) at x18–77 y18–29 | closed |
 
-_Round 88 panel: omni 10/10, super-vl 10/10, capy 8/10 (GC-009/GC-010). Shots `docs/design-shots/round-88-groups.png` and `round-88-settings.png`; round 89 shots `docs/design-shots/round-89-groups.png` and `round-89-settings.png`, three r89 judges dispatched._| GC-013 | 91 | Scrim too strong + blurred (capy r90: ~1.7× darker than REF-12 and `backdrop-filter` haze where REF-12 is sharp): `.set-scrim { background: rgba(0,0,0,.68); backdrop-filter: none }`; measured sidebar mean 9.1/p99 78 vs REF-12 7.5/75, bottom mean 7.6/p99 64 vs 7.2/46, sharpness restored | closed |
+_Round 88 panel: omni 10/10, super-vl 10/10, capy 8/10 (GC-009/GC-010). Shots `docs/design-shots/round-88-groups.png` and `round-88-settings.png`; round 89 shots `docs/design-shots/round-89-groups.png` and `round-89-settings.png`, three r89 judges dispatched._
+| GC-013 | 91 | Scrim too strong + blurred (capy r90: ~1.7× darker than REF-12 and `backdrop-filter` haze where REF-12 is sharp): `.set-scrim { background: rgba(0,0,0,.68); backdrop-filter: none }`; measured sidebar mean 9.1/p99 78 vs REF-12 7.5/75, bottom mean 7.6/p99 64 vs 7.2/46, sharpness restored | closed |
 
 _Round 89 panel: omni 10/10, capy 9/10 (GC-011/GC-012), super-vl no score. Shots `docs/design-shots/round-90-groups.png` and `round-90-settings.png`; three r90 judges dispatched._
 _Round 91 panel: omni 10/10, super-vl 10/10, capy 10/10 — **GC- GATED** on `docs/design-shots/round-91-groups.png` / `round-91-settings.png`; live-check 26/26 (second run). GC-001…GC-013 closed. Shots `docs/design-shots/round-91-groups.png`, `round-91-settings.png`, `round-91-main-2col.png`._
+
+## main re-gate after r85 usability overrides (round 92, REF-08)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| MAIN-092 | 92 | Re-judged current 2-col main (`docs/design-shots/round-91-main-2col.png`) after r85 sender labels/avatars and right-aligned distinct user bubbles; override scope excluded label/avatar treatment and resulting bubble indent, live data excluded | closed — r92 panel omni 10/10, super-vl 10/10, capy 10/10; **MAIN GATED** |
+
+_Round 92 main panel: omni 10/10, super-vl 10/10, capy 10/10 — no in-scope discrepancies; approved overrides (sender labels/avatars, right-aligned distinct user bubbles) out of scope. Cited `docs/design-shots/round-91-main-2col.png`; live-check 26/26 on r91 (second run)._
