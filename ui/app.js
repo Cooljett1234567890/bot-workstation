@@ -970,7 +970,8 @@ async function toggleRecording() {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Audio recording is not supported in this browser.", "err"); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const preferred = ["audio/webm;codecs=opus", "audio/webm"].find((type) => MediaRecorder.isTypeSupported?.(type));
+    const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg", "audio/mp4"]
+      .find((type) => { try { return MediaRecorder.isTypeSupported?.(type); } catch { return false; } });
     const rec = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
     recorder = rec; recordingStarted = Date.now(); recordingChunks = []; cancelRecording = false;
     rec.ondataavailable = (e) => { if (e.data?.size) recordingChunks.push(e.data); };
@@ -979,7 +980,7 @@ async function toggleRecording() {
       stream.getTracks().forEach((track) => track.stop());
       if (recorder === rec) recorder = null;
       if (cancelRecording) { recordingChunks = []; return; }
-      const blob = new Blob(recordingChunks, { type: rec.mimeType || "audio/webm" }); recordingChunks = [];
+      const blob = new Blob(recordingChunks, { type: rec.mimeType || recordingChunks[0]?.type || "audio/webm" }); recordingChunks = [];
       if (Date.now() - recordingStarted < 250 || !blob.size) { toast("Recording too short", "err"); return; }
       button.classList.add("transcribing"); button.disabled = true; button.title = "Transcribing…";
       try {
@@ -1385,8 +1386,10 @@ async function boot() {
   connect();
   bindChrome();
   ensureAuxUi();
-  api("/api/voice/config").then((voice) => { S.voice = { ...S.voice, ...voice }; }).catch(() => {});
-  const [{ bots }, { drivers }, { lanes }] = await Promise.all([api("/api/bots"), api("/api/drivers"), api("/api/lanes")]);
+  const [{ bots }, { drivers }, { lanes }, voice] = await Promise.all([
+    api("/api/bots"), api("/api/drivers"), api("/api/lanes"), api("/api/voice/config").catch(() => null),
+  ]);
+  if (voice) S.voice = { ...S.voice, ...voice };
   S.drivers = drivers;
   S.lanes = lanes;
   S.bots = bots;
@@ -1533,7 +1536,7 @@ function renderMarkdown(t) {
 }
 function toast(text, kind) {
   const t = el("div", "status-line " + (kind === "err" ? "err" : "ok"), text);
-  t.style.cssText = "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--bg-2);border:1px solid var(--line);padding:9px 14px;border-radius:10px;z-index:99;max-width:70vw";
+  t.style.cssText = "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--bg-2);border:1px solid var(--line);padding:9px 14px;border-radius:10px;z-index:99;max-width:70vw;pointer-events:none";
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 4200);
 }
@@ -2301,7 +2304,7 @@ function openSettings(initialTab = "Computer") {
       const status = r.querySelector(".voice-key-status");
       const keyInput = r.querySelector(".voice-key-input");
       const clear = r.querySelector(".voice-clear-key");
-      const paintKey = () => { status.textContent = S.voice.hasGroqKey ? `Groq API key configured · source: ${S.voice.keySource || "unknown"}` : "No Groq API key configured. Add a free key from console.groq.com to enable dictation."; status.classList.toggle("warning", !S.voice.hasGroqKey); clear.hidden = !S.voice.hasGroqKey; };
+      const paintKey = () => { status.textContent = S.voice.hasGroqKey ? `Groq API key configured · source: ${S.voice.keySource || "unknown"}` : "No Groq API key configured. Add a free key from console.groq.com to enable dictation."; status.classList.toggle("warning", !S.voice.hasGroqKey); clear.hidden = !(S.voice.hasGroqKey && S.voice.keySource === "config"); };
       const apply = async (patch) => {
         const previous = S.voice;
         S.voice = { ...S.voice, ...patch, ...(patch.clearGroqKey ? { hasGroqKey: false, keySource: null } : {}) };
