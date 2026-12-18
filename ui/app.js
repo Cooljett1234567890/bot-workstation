@@ -47,7 +47,7 @@ function avatarFor(bot) {
 // ── api ───────────────────────────────────────────────────────────────
 async function api(path, opts = {}) {
   const res = await fetch(path, {
-    method: opts.body ? "POST" : opts.method || "GET",
+    method: opts.method || (opts.body ? "POST" : "GET"),
     headers: { "content-type": "application/json" },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
@@ -1484,8 +1484,12 @@ function openModal({ title, body, actions = [], nav = null, wide = false }) {
   for (const a of actions) {
     const b = el("button", "btn" + (a.primary ? " primary" : "") + (a.danger ? " danger" : "") + (a.ghost ? " ghost" : ""), a.label);
     b.onclick = async () => {
-      const done = a.onClick ? await a.onClick() : true;
-      if (done !== false) closeModal();
+      try {
+        const done = a.onClick ? await a.onClick() : true;
+        if (done !== false) closeModal();
+      } catch (e) {
+        toast(e.message || "Action failed", "err");
+      }
     };
     foot.appendChild(b);
   }
