@@ -438,3 +438,9 @@ _Round 92 main panel: omni 10/10, super-vl 10/10, capy 10/10 — no in-scope dis
 | P2-008 | composio | per-bot entity ids and toolkit isolation verified via API save/status | verified: distinct entity ids, gmail only on Alpha, slack only on Beta |
 
 _Phase 2 checkpoint commit. Surface-check 22/22 after restart. Live-check to be re-run after Phase 2 acceptance completes. Chrome lane reports fallback reason: Chromium installed but no DevTools endpoint on 9222 (start with `--remote-debugging-port=9222` or let the app launch it)._
+
+### Phase 2 acceptance result (round 92 checkpoint 2)
+- `tools/phase2-check.mjs 7787 /tmp/phase2-check.json` → **16/16 pass**.
+- `tools/surface-check.mjs 7787` → **22/22 pass**; `tools/live-check.mjs 7787` → **26/26 pass**.
+- `desktopLock()` fixed so released empty lock reports idle (`computerStatus` ignores released health mirror); UI `.cu-lock` verified visible during live queue and hidden after release.
+- `hypr_close` fixed to call valid `hypr close_window` and only drop ownership on success; full launch→desktop list→close cycle verified in workspace 98.

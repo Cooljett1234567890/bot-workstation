@@ -187,8 +187,8 @@ const TOOLS = [
     handler: async ({ window }) => {
       const denied = assertOwned(window);
       if (denied) return text(JSON.stringify(denied));
-      const r = await hyprLocked(["window", "close", window], "close window");
-      setOwned(owned().filter((w) => w.address !== window));
+      const r = await hyprLocked(["hypr", "close_window", window], "close window");
+      if (r.ok) setOwned(owned().filter((w) => w.address !== window));
       return text(JSON.stringify(r, null, 2));
     },
   },

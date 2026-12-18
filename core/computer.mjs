@@ -34,6 +34,8 @@ export function desktopLock() {
   if (cur.botId && Date.now() - (cur.at || 0) > STALE_MS) {
     return { ...cur, botId: null, stale: true };
   }
+  // A released lock with no queued waiters is idle; health mirror is ignored too.
+  if (!cur.botId && !(cur.queue || []).some((q) => q?.botId)) return null;
   return cur;
 }
 
@@ -104,7 +106,7 @@ export function setComputerLocks({ chromeParallel = false } = {}) {
 export async function computerStatus() {
   const locks = readJson(LOCKS_FILE, {}) || {};
   const health = readJson(path.join(DATA, "computer-health.json"), {}) || {};
-  const dl = desktopLock() || health.lock || null;
+  const dl = desktopLock() || (health.lock?.botId ? health.lock : null);
   const lanes = {};
   await Promise.all(
     Object.entries(LANES).map(async ([id, l]) => {
