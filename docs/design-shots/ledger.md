@@ -341,3 +341,5 @@ source for `AB-` (add-bot / import). **No code copied**; PolyForm Noncommercial 
 | ED-008 | 77 | Right panel: gear 12px / chevrons 14px ink (1230,10)-(1266,21); routines ink (1015,458)-(1228,481); Create Routine bg x1072–1172 y495–524 | closed |
 | ED-009 | 77–80 | Composer: plus circle x253 (padding-left 5), plus ink exact (261,698)-(271,708); placeholder (287,699)-(383,710); input ink (268,353)-(388,364) | closed |
 | ED-010 | 77–81 | Footer: plug ink (19,667)-(81,679), account avatar (12,698)-(35,720); options pitch 33 (row1 31), ask card y118–381, right Create Routine bg (1072,495)-(1172,524), icons (1232,11)-(1267,22) | closed |
+
+_ED- GATED at round 81: omni 10, super-vl 10, capy 10 on r81 pair; cited `round-81-bot-editor.png`._
