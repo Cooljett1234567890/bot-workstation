@@ -40,6 +40,9 @@ jobs:
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
+      - name: Install JS dependencies
+        run: npm ci
+
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2
         with:
