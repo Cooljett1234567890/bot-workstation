@@ -3,6 +3,7 @@
 // usage: node tools/voice-check.mjs <port> <outJson>
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 
 const PORT = process.argv[2] || "7787";
 const OUT = process.argv[3] || "/tmp/voice-check.json";
@@ -28,7 +29,7 @@ async function save() {
     failed: checks.filter((x) => !x.pass && !x.skip).length,
     skipped: checks.filter((x) => x.skip).length,
   };
-  fs.mkdirSync(new URL(".", `file://${OUT}`).pathname, { recursive: true });
+  fs.mkdirSync(path.dirname(path.resolve(OUT)), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify({ at: new Date().toISOString(), port: Number(PORT), checks, summary }, null, 2));
 }
 function cleanup() {
@@ -44,7 +45,7 @@ process.on("exit", () => { cleanup(); try { saveSync(); } catch {} });
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { cleanup(); try { saveSync(); } catch {} process.exit(signal === "SIGINT" ? 130 : 143); });
 function saveSync() {
   const summary = { passed: checks.filter((x) => x.pass && !x.skip).length, failed: checks.filter((x) => !x.pass && !x.skip).length, skipped: checks.filter((x) => x.skip).length };
-  fs.mkdirSync(new URL(".", `file://${OUT}`).pathname, { recursive: true });
+  fs.mkdirSync(path.dirname(path.resolve(OUT)), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify({ at: new Date().toISOString(), port: Number(PORT), checks, summary }, null, 2));
 }
 async function json(path, options) {
