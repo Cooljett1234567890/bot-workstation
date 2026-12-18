@@ -23,6 +23,7 @@ import { terminalOpen, terminalWrite, terminalClose } from "./terminal.mjs";
 import { knownSite, openDedicated, profileState, obscuraProfileState, attachBrowserView } from "./browser.mjs";
 import { webInfo } from "./drivers/web.mjs";
 import { enqueue, cancelQueued, clearQueue, queueState, queueSnapshot, queueDepth, setQueueNotifier } from "./queue.mjs";
+import { getVoiceConfig, updateVoiceConfig, speakText, transcribeAudio } from "./voice.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(__dirname, "..", "ui");
@@ -230,8 +231,39 @@ server.on("upgrade", (req, socket) => {
 });
 
 async function api(req, res, url) {
-  const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
   const p = url.pathname;
+
+  // Voice transcription carries raw audio bytes and must be handled before JSON parsing.
+  if (p === "/api/voice/transcribe" && req.method === "POST") {
+    try {
+      const audio = await readRawBody(req, 20 * 1024 * 1024);
+      const mimeType = String(req.headers["content-type"] || "").replace(/;\s*codecs=[^;]*/ig, "").trim();
+      const result = await transcribeAudio(audio, mimeType, { language: url.searchParams.get("language") || undefined });
+      return json(res, 200, result);
+    } catch (e) {
+      return json(res, e.status || 502, { error: scrub(e.message || String(e)) });
+    }
+  }
+  if (p === "/api/voice/config" && req.method === "GET") return json(res, 200, getVoiceConfig());
+  if (p === "/api/voice/config" && req.method === "POST") {
+    try {
+      const body = await readBody(req);
+      return json(res, 200, updateVoiceConfig(body));
+    } catch (e) {
+      return json(res, 400, { error: scrub(e.message || String(e)) });
+    }
+  }
+  if (p === "/api/voice/tts" && req.method === "POST") {
+    try {
+      const body = await readBody(req);
+      const audio = await speakText(body.text, { voice: body.voice, rate: body.rate });
+      res.writeHead(200, { "content-type": "audio/mpeg", "content-length": audio.length, "cache-control": "no-store" });
+      return res.end(audio);
+    } catch (e) {
+      return json(res, e.status || 502, { error: scrub(e.message || String(e)) });
+    }
+  }
+  const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
 
   // ---- bots
   if (p === "/api/bots" && req.method === "GET") return json(res, 200, { bots: store.listBots().map(decorate) });
@@ -479,6 +511,33 @@ function readBody(req) {
       } catch {
         resolve({});
       }
+    });
+  });
+}
+function readRawBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        if (!settled) {
+          settled = true;
+          const error = new Error("Audio exceeds the 20 MB limit");
+          error.status = 413;
+          reject(error);
+        }
+        req.resume();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (!settled) resolve(Buffer.concat(chunks));
+    });
+    req.on("error", (error) => {
+      if (!settled) reject(error);
     });
   });
 }
