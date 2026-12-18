@@ -41,6 +41,7 @@ function cleanup() {
   try { fs.rmSync(AUDIO, { force: true }); } catch {}
 }
 process.on("exit", () => { cleanup(); try { saveSync(); } catch {} });
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { cleanup(); try { saveSync(); } catch {} process.exit(signal === "SIGINT" ? 130 : 143); });
 function saveSync() {
   const summary = { passed: checks.filter((x) => x.pass && !x.skip).length, failed: checks.filter((x) => !x.pass && !x.skip).length, skipped: checks.filter((x) => x.skip).length };
   fs.mkdirSync(new URL(".", `file://${OUT}`).pathname, { recursive: true });
