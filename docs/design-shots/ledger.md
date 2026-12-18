@@ -184,6 +184,32 @@ featured list, 56 px icon tiles, Add pills and team rows all match within 1–2 
 
 Open: 0 (baseline 8 → 0, cited `round-66-plugins.png`).
 
+## ST- settings modal (REF-12, round-67)
+
+Baseline before round-67: old flat settings modal; REF-12 is a dark icon-nav
+settings panel with the Computer tab selected. Deficit-first ledger:
+
+| ID | Round | Item | Reference (REF-12 @1280) | Build before | Status |
+|---|---|---|---|---|---|
+| ST-001 | r67 | Dark settings modal chrome | 764×594 r14 panel `#111`, bg `#1f1f1f` cards, 195 px nav rail, 8 sections, Computer default | old flat one-column form | fixed — round-71-settings.png |
+| ST-002 | r67 | Header + close | "Computer" ink (466,99)–(534,112); close ink (994,85)–(1002,93) | none | fixed — round-71-settings.png |
+| ST-003 | r67 | Device card | y120–182, phone icon + "iPhone 15 Pro Max (2)" + iOS/last-opened line | none | fixed — round-71-settings.png |
+| ST-004 | r67 | Messages card | y226–338, Read/Send rows (title 12 px, desc 12 px) with 30×18 switches x956–980 | none | fixed — round-71-settings.png |
+| ST-005 | r67 | Bot Computer Use card | label y365–373, 47 px card y382–428, "Not available on this computer" 12.2 px | none | fixed — round-71-settings.png |
+| ST-006 | r67 | Bot's computer card | y472–637: Update row, schedule line, Reset heading, red Reset pill x931–981 y585–610, Update pill x923–985 | none | fixed — round-71-settings.png |
+| ST-007 | r67 | Nav rail | active Computer pill x269–415 y167–193; 24-viewBox icons 14 px; labels 12 px; pitch 29 px | none | fixed — round-71-settings.png |
+| ST-008 | r67 | Type + colour calibration | title 16 px, section labels 11 px `#8d8d8d`, body 12 px `#a3a3a3`, card padding 12/13 px | none | fixed — round-71-settings.png |
+
+Rounds 67–71 rebuilt the modal per REF-12 (icon nav with inline 14 px SVG icons,
+data-driven tab renderers, 1280×728 per-state viewport). Probes on r71 match
+REF-12 within 1 px: close ink (994,86)–(1002,94) vs (994,85)–(1002,93); cards
+y119–182 / 226–338 / 382–428 / 472–637; content rows 246–254, 262–273, 295–303,
+311–322, 401–409, 492–501, 508–519, 523–534, 542–551, 578–586, 594–605,
+609–620; red button x931–981 (r70 shift) vs REF x931–981; update text wraps
+after "installed apps" with line 1 right edge 899 vs REF 903.
+
+Open: 0 (baseline 8 → 0, cited `round-71-settings.png`).
+
 ## Colour (dark theme)
 
 | Token | Value | src |

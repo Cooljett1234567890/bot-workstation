@@ -154,6 +154,18 @@ no measurable delta, and the report names each specific difference that cannot c
   **PL- GATED at round 66**; ledger PL-001..PL-008 closed; Open 0, cited
   `round-66-plugins.png`. Moving to ST- settings (REF-12), then CU-, ED-, GC-.
 
+### Round 67–71 — ST- settings modal (REF-12)
+
+Rebuilt settings as the dark icon-nav modal: 764×594 r14 `#111`, 195 px nav rail
+with 8 inline-SVG sections (Computer default), `#1f1f1f` cards for Device,
+Messages (Read/Send switches), Bot Computer Use, and Bot's computer
+(Update/disabled pill, schedule line, Reset red pill). Per-state viewport
+overridden to 1280×728 in `tools/shoot.mjs`. Probes on r71 match REF-12 within
+1 px (cards y119–182 / 226–338 / 382–428 / 472–637; rows 246–254, 262–273,
+295–303, 311–322, 401–409, 492–501, 508–519, 523–534, 542–551, 578–586,
+594–605, 609–620; Reset pill x931–981 y585–610). Ledger ST-001…ST-008 closed,
+Open 0 cited `round-71-settings.png`. Blind judges pending on r71 pair.
+
 ---
 
 ---

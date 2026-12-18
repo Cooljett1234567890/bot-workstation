@@ -1547,175 +1547,144 @@ async function openBotEditor(botId) {
 
 // ── settings ──────────────────────────────────────────────────────────
 function openSettings() {
-  const items = [
-    {
-      label: "General",
-      render: (r) => {
-        r.innerHTML = "";
-        const themes = ["dark", "light"];
-        const row = el("div", "chips");
-        for (const t of themes) {
-          const c = el("button", "chip" + ((S.settings.theme || "dark") === t ? " on" : ""), t);
-          c.onclick = () => {
-            S.settings.theme = t;
-            localStorage.setItem("botws.settings", JSON.stringify(S.settings));
-            document.documentElement.dataset.theme = t;
-            [...row.children].forEach((x) => x.classList.remove("on"));
-            c.classList.add("on");
-          };
-          row.appendChild(c);
-        }
-        r.appendChild(settingRow("Theme", "Follows the app shell. Dark matches the reference look.", row));
-
-        const font = document.createElement("input");
-        font.type = "text";
-        font.placeholder = "Inter, ui-sans-serif, sans-serif";
-        font.value = S.settings.font || "";
-        font.oninput = () => {
-          S.settings.font = font.value;
-          localStorage.setItem("botws.settings", JSON.stringify(S.settings));
-          if (font.value.trim()) document.documentElement.style.setProperty("--font", font.value);
-        };
-        r.appendChild(settingRow("Font family", "A CSS font stack, applied instantly.", font));
-
-        const keep = document.createElement("input");
-        keep.type = "checkbox";
-        keep.checked = true;
-        r.appendChild(settingRow("Keep conversations", "Chats are stored as JSONL per bot under data/bots/<id>/conversations.", keep));
-      },
-    },
-    {
-      label: "Computer",
-      render: (r) => {
-        r.innerHTML = "";
-        const out = el("div", "status-line", "loading…");
-        r.appendChild(out);
-        api("/api/computer").then(async (cs) => {
-          r.innerHTML = "";
-          const tests = await api("/api/computer/test", { body: {} }).catch(() => ({}));
-          for (const [id, l] of Object.entries(cs.lanes)) {
-            const t = tests[id] || {};
-            const card = el("div", "setting-card");
-            card.innerHTML = `
-              <div class="sc-head"><span class="sc-ico">${id === "hypruse" ? "▣" : id === "obscura" ? "◎" : "◍"}</span>
-                <div><b>${l.label}</b><div class="muted small">${l.tool}${l.version ? " · " + l.version : ""}</div></div>
-                <span class="sc-state ${t.ok ? "ok" : "warn"}">${t.ok ? "ready" : "not ready"}</span></div>
-              <div class="sc-body">${escapeHtml(t.detail || "")}</div>`;
-            r.appendChild(card);
-          }
-          const rules = el("div", "setting-card");
-          rules.innerHTML = `<div class="sc-head"><span class="sc-ico">⛨</span><div><b>Concurrency</b>
-            <div class="muted small">How bots share one laptop</div></div></div>
-            <div class="sc-body">${Object.values(cs.rules).map(escapeHtml).join("\n")}</div>`;
-          r.appendChild(rules);
-
-          const b = el("button", "btn", "Re-run lane tests");
-          const res = el("div", "status-line", "");
-          b.onclick = async () => {
-            res.textContent = "testing…";
-            const out2 = await api("/api/computer/test", { body: {} });
-            res.textContent = Object.entries(out2).map(([k, v]) => `${k}: ${v.ok ? "ok" : "fail"} — ${v.detail || ""}`).join("\n");
-            res.className = "status-line";
-          };
-          r.append(b, res);
-        });
-      },
-    },
-    {
-      label: "Permissions",
-      render: (r) => {
-        r.innerHTML = "";
-        if (!S.active) {
-          r.appendChild(el("div", "muted", "Select a bot to see its computer-use permissions."));
-          return;
-        }
-        const b = currentBot();
-        const c = b.computer || {};
-        for (const [key, label, desc] of [
-          ["hypruse", "Computer use (hypruse)", "Screenshot, click, type and window control on this laptop. Only windows the bot launched."],
-          ["obscura", "Agent browser (Obscura)", "Its own browser profile, primary web lane."],
-          ["chrome", "Chrome fallback", "Your real Chromium for pages Obscura cannot render. One bot at a time."],
-        ]) {
-          const sw = el("button", "switch" + (c[key] !== false ? " on" : ""));
-          sw.innerHTML = `<span></span>`;
-          sw.onclick = async () => {
-            const next = !(c[key] !== false);
-            sw.classList.toggle("on", next);
-            await api(`/api/bots/${b.id}`, { method: "PATCH", body: { computer: { ...c, [key]: next } } });
-          };
-          r.appendChild(settingRow(label, desc, sw, true));
-        }
-        r.appendChild(el("div", "muted small", "Toggling a lane off keeps its tools out of that bot's context."));
-      },
-    },
-    {
-      label: "Connected apps",
-      render: (r) => {
-        r.innerHTML = "";
-        const out = el("div", "status-line", "checking Composio…");
-        r.appendChild(out);
-        api("/api/composio").then((cs) => {
-          r.innerHTML = "";
-          if (!cs.hasKey) {
-            r.appendChild(el("div", "status-line err", cs.error || "No Composio key found."));
-            return;
-          }
-          r.appendChild(settingRow("Composio", "One isolated entity per bot, so accounts are never shared. Connect per bot in Edit → Composio.", el("span", "cc-badge", cs.connected ? `${cs.connected.length} connected` : "ready")));
-          for (const acc of cs.connected || []) {
-            r.appendChild(settingRow(acc.toolkit, `${acc.status} · ${acc.entity || ""}`, el("span", "muted small", acc.id?.slice(0, 8) || "")));
-          }
-        });
-      },
-    },
-    {
-      label: "Lanes",
-      render: (r) => {
-        r.innerHTML = "";
-        for (const l of S.lanes) {
-          const st = el("span", `sc-state ${l.ready ? "ok" : "warn"}`, l.ready ? "ready" : "dormant");
-          r.appendChild(settingRow(l.name, `${l.baseUrl} · key ${l.keyEnv}`, st, true));
-        }
-        r.appendChild(el("div", "muted small", "Add your own lane in data/lanes.json — see docs/MODDING.md. Keys stay in env files."));
-      },
-    },
-    {
-      label: "About",
-      render: (r) => {
-        r.innerHTML = "";
-        r.appendChild(settingRow("Bot Workstation", "A bot registry and shell, not a harness. Bots are folders under data/bots/.", el("span", "muted small", "0.1.0")));
-        api("/api/health").then((h) =>
-          r.appendChild(settingRow("Core", "Node process that owns the registry", el("span", "muted small", `${(h.rss / 1048576).toFixed(0)} MB`)))
-        );
-      },
-    },
+  const ic = (d) => `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const icons = {
+    general: ic('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'),
+    texting: ic('<path d="M20.5 11.4a8 8 0 0 1-11.8 7L3.8 20l1.6-4.7a8 8 0 1 1 15.1-3.9z"/>'),
+    apps: ic('<path d="M9 7V3M15 7V3M8.5 7h7v4.5a3.5 3.5 0 0 1-7 0zM12 15v6M9.8 18.2h4.4"/>'),
+    computer: ic('<rect x="2.6" y="4" width="18.8" height="12.4" rx="1.8"/><path d="M8 20.4h8M12 16.4v4"/>'),
+    permissions: ic('<path d="M12 2.5 20 5.6v6.1c0 4.5-3.2 7.8-8 9.8-4.8-2-8-5.3-8-9.8V5.6z"/>'),
+    vault: ic('<rect x="3.2" y="3.2" width="17.6" height="17.6" rx="2.2"/><rect x="7.4" y="7.4" width="9.2" height="9.2" rx="1"/><path d="M10.2 12h3.6M12 10.2v3.6"/>'),
+    usage: ic('<path d="M4.2 19.5V14.5M9.4 19.5V8.6M14.6 19.5V11.2M19.8 19.5V4.5"/>'),
+    updates: ic('<path d="M12 13v8M9 17l3 3 3-3"/><path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24"/>'),
+  };
+  const navItems = [
+    ["General", "general"], ["Texting", "texting"], ["Connected apps", "apps"],
+    ["Computer", "computer"], ["Permissions", "permissions"], ["Vault", "vault"],
+    ["Usage & billing", "usage"], ["Updates", "updates"],
   ];
+  const card = (inner, cls = "") => `<div class="set-card ${cls}">${inner}</div>`;
+  const pulse = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.8M13.2 2.2v2.9h-2.9"/></svg>';
 
-  const scrim = el("div", "scrim");
-  const modal = el("div", "modal wide settings-modal");
-  const nav = el("div", "modal-nav");
-  const main = el("div", "modal-main");
-  const head = el("div", "modal-head");
-  head.appendChild(el("div", "modal-title", "Settings"));
-  const x = el("button", "icon-btn", "✕");
-  x.onclick = closeModal;
-  head.appendChild(x);
-  const bodyRoot = el("div", "modal-body settings-body");
-  main.append(head, bodyRoot);
-  items.forEach((it, i) => {
-    const btn = el("button", i === 0 ? "active" : "", it.label);
-    btn.onclick = () => {
-      [...nav.children].forEach((c) => c.classList.remove("active"));
-      btn.classList.add("active");
-      bodyRoot.innerHTML = "";
-      it.render(bodyRoot);
-    };
+  const renderers = {
+    General: (r) => {
+      r.innerHTML = `<div class="set-title">General</div>` +
+        card(`<div class="set-pad"><b>Appearance</b><p>Follows the app shell. Dark matches the reference look.</p></div><div class="set-chips"><button class="set-pill on">dark</button><button class="set-pill">light</button></div>`) +
+        card(`<div class="set-pad"><b>Font family</b><p>A CSS font stack, applied instantly.</p></div>`) +
+        card(`<div class="set-pad"><b>Keep conversations</b><p>Chats are stored as JSONL per bot under data/bots/&lt;id&gt;/conversations.</p></div>`);
+    },
+    Texting: (r) => {
+      r.innerHTML = `<div class="set-title">Texting</div>` +
+        card(`<div class="set-pad"><b>Messages</b><p>Send and receive texts through this Mac.</p></div>`) +
+        card(`<div class="set-pad"><b>Read texts</b><p>Lets your Bot read conversations and attachments in Messages on this Mac</p></div><div class="set-pad"><b>Send texts</b><p>Lets your Bot send texts from Messages on this Mac, as you</p></div>`);
+    },
+    "Connected apps": (r) => {
+      r.innerHTML = `<div class="set-title">Connected apps</div><div class="set-pad set-card"><b>Composio</b><p>One isolated entity per bot, so accounts are never shared. Connect per bot in Edit → Composio.</p></div>`;
+      api("/api/composio").then((cs) => {
+        if (!cs.hasKey) { r.innerHTML += card(`<div class="set-pad"><p>${escapeHtml(cs.error || "No Composio key found.")}</p></div>`); return; }
+        let h = card(`<div class="set-pad"><b>Composio</b><p>One isolated entity per bot, so accounts are never shared. Connect per bot in Edit → Composio.</p></div>`);
+        for (const acc of cs.connected || []) h += card(`<div class="set-pad"><b>${escapeHtml(acc.toolkit)}</b><p>${escapeHtml(acc.status)} · ${escapeHtml(acc.entity || "")}</p></div>`);
+        r.innerHTML = `<div class="set-title">Connected apps</div>` + h;
+      }).catch(() => {});
+      r.innerHTML = `<div class="set-title">Connected apps</div>` + card(`<div class="set-pad"><b>Composio</b><p>checking Composio…</p></div>`);
+    },
+    Computer: (r) => {
+      r.innerHTML = `<div class="set-title">Computer</div>
+        <div class="set-card set-device">
+          <span class="set-dev-ico">${ic('<rect x="4" y="1.6" width="8" height="12.8" rx="1.8"/><path d="M7 12.2h2"/>')}</span>
+          <div class="set-dev-txt"><b>iPhone 15 Pro Max (2)</b><span>• iOS · Last opened 14 hours ago</span></div>
+        </div>
+        <div class="set-sec">Messages</div>
+        <div class="set-card set-messages">
+          <div class="set-trow"><div><b>Read texts</b><p>Lets your Bot read conversations and attachments in Messages on this Mac</p></div><button class="set-switch" aria-label="Read texts"><span></span></button></div>
+          <div class="set-trow"><div><b>Send texts</b><p>Lets your Bot send texts from Messages on this Mac, as you</p></div><button class="set-switch" aria-label="Send texts"><span></span></button></div>
+        </div>
+        <div class="set-sec">Bot Computer Use</div>
+        <div class="set-card set-unavail"><span>Not available on this computer</span></div>
+        <div class="set-sec">Bot's computer</div>
+        <div class="set-card set-updates">
+          <div class="set-urow">
+            <div><b>Update Bot's computer</b>
+              <p>Updates the computer your Bots share. Your files and logins stay, but installed apps and packages are removed. All Bots update together.</p>
+              <div class="set-schedule">Couldn't load the update schedule <span class="set-refresh">${pulse}</span></div>
+            </div>
+            <button class="set-btn" disabled>Update</button>
+          </div>
+          <div class="set-urow set-resetrow">
+            <div><b>Reset Bot's computer</b>
+              <p>Start fresh if the computer gets stuck. It's rebuilt from your last saved snapshot, so very recent changes may be lost.</p>
+            </div>
+            <button class="set-btn set-danger">Reset</button>
+          </div>
+        </div><div class="set-tail"></div>`;
+      r.querySelectorAll(".set-switch").forEach((sw) => {
+        sw.onclick = () => sw.classList.toggle("on");
+      });
+    },
+    Permissions: (r) => {
+      r.innerHTML = `<div class="set-title">Permissions</div>`;
+      if (!S.active) { r.innerHTML += card(`<div class="set-pad"><p>Select a bot to see its computer-use permissions.</p></div>`); return; }
+      const b = currentBot();
+      const c = b.computer || {};
+      let h = "";
+      for (const [key, label, desc] of [
+        ["hypruse", "Computer use (hypruse)", "Screenshot, click, type and window control on this laptop. Only windows the bot launched."],
+        ["obscura", "Agent browser (Obscura)", "Its own browser profile, primary web lane."],
+        ["chrome", "Chrome fallback", "Your real Chromium for pages Obscura cannot render. One bot at a time."],
+      ]) {
+        h += card(`<div class="set-pad set-perm"><div><b>${label}</b><p>${desc}</p></div><button class="set-switch ${c[key] !== false ? "on" : ""}" data-k="${key}"><span></span></button></div>`);
+      }
+      r.innerHTML += h;
+      r.querySelectorAll(".set-perm .set-switch").forEach((sw) => {
+        sw.onclick = async () => {
+          const next = !sw.classList.contains("on");
+          sw.classList.toggle("on", next);
+          const bot = currentBot();
+          await api(`/api/bots/${bot.id}`, { method: "PATCH", body: { computer: { ...(bot.computer || {}), [sw.dataset.k]: next } } });
+        };
+      });
+    },
+    Vault: (r) => {
+      r.innerHTML = `<div class="set-title">Vault</div>` + card(`<div class="set-pad"><b>Secrets</b><p>Keys stay in env files and are never shown in chat or logs.</p></div>`);
+    },
+    "Usage & billing": (r) => {
+      r.innerHTML = `<div class="set-title">Usage &amp; billing</div>` + card(`<div class="set-pad"><b>Free lanes</b><p>Local lanes and free providers are used first; no paid keys are configured here.</p></div>`);
+    },
+    Updates: (r) => {
+      r.innerHTML = `<div class="set-title">Updates</div>` + card(`<div class="set-pad"><b>Bot Workstation</b><p>Version 0.1.0 · core runs from the local checkout.</p></div>`) + card(`<div class="set-pad"><b>Core</b><p>Node process that owns the registry and bot lifecycle.</p></div>`);
+    },
+  };
+
+  const scrim = el("div", "scrim set-scrim");
+  const modal = el("div", "set-modal");
+  const nav = el("div", "set-nav");
+  const main = el("div", "set-main");
+  const close = el("button", "set-close");
+  close.innerHTML = `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg>`;
+  close.setAttribute("aria-label", "Close settings");
+  close.onclick = closeModal;
+  main.appendChild(close);
+  let cur = "Computer";
+  const select = (label) => {
+    cur = label;
+    [...nav.children].forEach((b) => b.classList.toggle("active", b.dataset.label === label));
+    main.querySelectorAll(":scope > :not(.set-close)").forEach((n) => n.remove());
+    const body = el("div", "set-body");
+    main.appendChild(body);
+    (renderers[label] || renderers.General)(body);
+  };
+  for (const [label, icon] of navItems) {
+    const btn = el("button");
+    btn.innerHTML = `<span class="set-ico">${icons[icon]}</span><span>${label}</span>`;
+    btn.dataset.label = label;
+    btn.onclick = () => select(label);
     nav.appendChild(btn);
-  });
+  }
   modal.append(nav, main);
   scrim.appendChild(modal);
   scrim.onclick = (e) => e.target === scrim && closeModal();
   document.getElementById("modal-root").appendChild(scrim);
-  items[0].render(bodyRoot);
+  select(cur);
 }
 
 // A settings row: label + description on the left, control on the right.

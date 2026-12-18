@@ -138,12 +138,14 @@ await sleep(1500);
 await shot("bot-editor");
 await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
 
-// 5. settings
+// 5. settings (REF-12 logical 1280x728)
 await sleep(400);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 728, deviceScaleFactor: 1, mobile: false });
 await ev(`[...document.querySelectorAll('.side-link')].find(b=>b.dataset.open==='settings')?.click()`);
 await sleep(1200);
 await shot("settings");
 await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
 // 6. plugins browser (REF-10 logical 1280x987)
 await sleep(400);
