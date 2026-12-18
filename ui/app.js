@@ -388,15 +388,20 @@ window.__demoEd = () => {
 window.__resetEd = () => { document.body.classList.remove("ed-light"); return true; };
 
 async function selectBot(botId) {
+  // Guard against out-of-order responses: a slow earlier selection (e.g. the
+  // boot-time default bot) must never overwrite a bot the user just clicked.
+  const token = (S.selectSeq = (S.selectSeq || 0) + 1);
   S.active = botId;
   S.messages = [];
   S.routines = [];
   renderBots();
   renderHead();
   const { conversations } = await api(`/api/bots/${botId}/conversations`);
+  if (token !== S.selectSeq) return;
   S.conversation = conversations[0]?.id || `c_${new Date().toISOString().slice(0, 10)}`;
   if (conversations[0]) {
     const { messages } = await api(`/api/bots/${botId}/conversation/${conversations[0].id}`);
+    if (token !== S.selectSeq) return;
     S.messages = messages.map((m) => (m.kind === "message" ? m : m));
   }
   renderThread();
@@ -754,8 +759,10 @@ function switchPanel(tab) {
 
 async function loadFiles() {
   if (!S.active) return;
+  const botId = S.active;
   try {
-    const { path: p, entries } = await api(`/api/bots/${S.active}/workspace`);
+    const { path: p, entries } = await api(`/api/bots/${botId}/workspace`);
+    if (S.active !== botId) return;
     $("#files-path").textContent = `workspace/${p === "." ? "" : p}`;
     const ul = $("#files-list");
     ul.innerHTML = "";
@@ -937,7 +944,7 @@ function connectBrowserView(b, host, btn) {
   liveStatus.textContent = `${b.name} · connecting`;
   window.__webViewDebug = () => {
     const s = S.browserView;
-    return s ? { frames: s.frames, sentMouse: s.sentMouse, sentKeys: s.sentKeys, sentPaste: s.sentPaste, live: s.live, connected: s.ws?.readyState === 1, vw: s.vw, vh: s.vh } : null;
+    return s ? { frames: s.frames, sentMouse: s.sentMouse, sentKeys: s.sentKeys, sentPaste: s.sentPaste, live: s.live, connected: s.ws?.readyState === 1, vw: s.vw, vh: s.vh, lastFrameAt: s.lastFrameAt, lastFrameSrcLen: s.lastFrameSrcLen, lastFrameW: s.lastFrameW, lastFrameH: s.lastFrameH } : null;
   };
 
   ws.onopen = () => {
@@ -955,8 +962,10 @@ function connectBrowserView(b, host, btn) {
     try { m = JSON.parse(e.data); } catch { return; }
     if (m.kind === "browser-frame") {
       state.frames++;
-      if (m.w) state.vw = m.w;
-      if (m.h) state.vh = m.h;
+      state.lastFrameAt = Date.now();
+      state.lastFrameSrcLen = m.data?.length || 0;
+      state.lastFrameW = m.w || 0;
+      state.lastFrameH = m.h || 0;
       img.src = `data:image/jpeg;base64,${m.data}`;
       overlay.hidden = true;
       liveDot.classList.add("on");
@@ -964,6 +973,8 @@ function connectBrowserView(b, host, btn) {
       state.live = true;
     } else if (m.kind === "browser-view") {
       if (m.state === "live") {
+        if (m.width) state.vw = m.width;
+        if (m.height) state.vh = m.height;
         liveDot.classList.add("on");
         liveStatus.textContent = `${b.name} · live`;
       } else if (m.state === "error") {
@@ -1099,6 +1110,8 @@ async function boot() {
   pollHealth();
   primeLanePreview();
   renderAccountRow();
+  // Synchronisation hook for live verification (reload wait); harmless in normal UI.
+  window.__appReady = true;
 }
 
 function renderAccountRow() {

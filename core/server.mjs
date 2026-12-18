@@ -179,7 +179,7 @@ server.on("upgrade", (req, socket) => {
   const client = upgrade(req, socket);
   if (!client) return;
   sockets.add(client);
-  client.send({ kind: "hello", drivers: driverCatalog(), bots: store.listBots() });
+  client.send({ kind: "hello", drivers: driverCatalog(), bots: store.listBots().map(decorate) });
   client.onmessage = async (raw) => {
     let msg;
     try {

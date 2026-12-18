@@ -282,14 +282,31 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
       }
     });
 
+  const viewW = Math.max(200, Math.min(1400, Math.round(Number(width) || 420)));
+  const viewH = Math.max(200, Math.min(1600, Math.round(Number(height) || 640)));
   let lastFrameSent = 0;
   let framesSeen = 0;
   let latestFrame = null;
   let frameTimer = null;
+  let pendingAckSid = null;
+  const ackFrame = () => {
+    if (pendingAckSid === null) return;
+    const sid = pendingAckSid;
+    pendingAckSid = null;
+    cdpSend("Page.screencastFrameAck", { sessionId: sid });
+  };
   const flushFrame = () => {
     frameTimer = null;
-    if (!alive || !client.alive || !latestFrame) return;
+    if (!alive || !client.alive) return;
+    if (!latestFrame) { ackFrame(); return; }
     const now = Date.now();
+    // Backpressure upstream too: if the UI socket is backlogged, keep the
+    // frame and withhold the CDP ack so Chromium pauses encoding instead of
+    // burning CPU on JPEG frames the UI cannot consume yet.
+    if (client.buffered && client.buffered >= 600000) {
+      frameTimer = setTimeout(flushFrame, 80);
+      return;
+    }
     const wait = 100 - (now - lastFrameSent);
     if (wait > 0) {
       frameTimer = setTimeout(flushFrame, wait);
@@ -297,9 +314,9 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     }
     const f = latestFrame;
     latestFrame = null;
-    if (client.buffered && client.buffered >= 600000) return;
     lastFrameSent = now;
     client.send({ kind: "browser-frame", data: f.data, w: f.w, h: f.h, ts: f.ts });
+    ackFrame();
   };
   cdp.onmessage = (e) => {
     let m;
@@ -314,16 +331,26 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
       const p = m.params || {};
       framesSeen++;
       // Coalesce to the newest frame at ~10 fps; never drop the final frame of
-      // a burst (a skipped keystroke frame would hide typed text until the next
-      // repaint), and skip sends when the UI socket is backlogged.
-      latestFrame = {
-        data: p.data,
-        w: p.metadata?.deviceWidth || 0,
-        h: p.metadata?.deviceHeight || 0,
-        ts: p.metadata?.timestamp || Date.now(),
-      };
-      if (!frameTimer) flushFrame();
-      cdpSend("Page.screencastFrameAck", { sessionId: p.sessionId });
+      // a burst (a skipped keystroke frame would hide typed text until the
+      // next repaint). The CDP ack is withheld until the frame is forwarded,
+      // which also caps Chromium's capture/encode rate at ~10 fps instead of
+      // saturating CPU with frames the UI throws away.
+      const fw = p.metadata?.deviceWidth || 0;
+      const fh = p.metadata?.deviceHeight || 0;
+      // Ignore any stale frame captured at a different viewport size; the app
+      // maps input against viewW/viewH and expects one stable frame size.
+      if (!fw || !fh || (fw === viewW && fh === viewH)) {
+        latestFrame = {
+          data: p.data,
+          w: viewW,
+          h: viewH,
+          ts: p.metadata?.timestamp || Date.now(),
+        };
+        pendingAckSid = p.sessionId ?? 0;
+        if (!frameTimer) flushFrame();
+      } else if (p.sessionId != null) {
+        cdpSend("Page.screencastFrameAck", { sessionId: p.sessionId });
+      }
     }
   };
 
@@ -337,6 +364,7 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     clearTimeout(frameTimer);
     frameTimer = null;
     latestFrame = null;
+    pendingAckSid = null;
     // Stop the screencast explicitly. Leaving a session attached can make
     // Chromium deliver stale frames (or none) to the next viewer.
     try {
@@ -354,13 +382,12 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     clearInterval(watch);
     clearTimeout(closingTimer);
     clearTimeout(frameTimer);
+    latestFrame = null;
+    pendingAckSid = null;
     try { client.send({ kind: "browser-view", state: "closed" }); } catch {}
     try { client.close(); } catch {}
   };
   client.onclose = cleanup;
-
-  const viewW = Math.max(200, Math.min(1400, Math.round(Number(width) || 420)));
-  const viewH = Math.max(200, Math.min(1600, Math.round(Number(height) || 640)));
 
   await cdpSend("Page.enable");
   await cdpSend("Page.bringToFront");
@@ -372,6 +399,12 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     atSite = t.hostname.replace(/^www\./, "") === w.hostname.replace(/^www\./, "");
   } catch {}
   if (!atSite) await cdpSend("Page.navigate", { url });
+  // Apply the viewport size BEFORE starting the cast so every screencast frame
+  // has the final 447x696 dimensions (mixing old-size frames made input
+  // mapping and the harness's pixel snapshot inconsistent).
+  await cdpSend("Emulation.setDeviceMetricsOverride", {
+    width: viewW, height: viewH, deviceScaleFactor: 1, mobile: false,
+  });
   // Clear any stale screencast from a previous viewer before starting ours.
   await cdpSend("Page.stopScreencast", {});
   await sleep(60);
@@ -383,15 +416,12 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     await sleep(60);
     startRes = await startCast();
   }
-  // Apply the viewport size AFTER starting the screencast so the resulting
-  // layout/paint damage guarantees at least one frame even if the page was
-  // already idle when the cast began.
-  await cdpSend("Emulation.setDeviceMetricsOverride", {
-    width: viewW, height: viewH, deviceScaleFactor: 1, mobile: false,
-  });
+  // Kick the compositor after the cast starts so an idle page still emits a
+  // first frame (no viewport resize here, so frame dimensions stay stable).
   await cdpSend("Page.bringToFront");
+  await cdpSend("Emulation.setFocusEmulationEnabled", { enabled: true });
   // Watchdog: if an idle page still produced no frame, force a one-pixel
-  // viewport repaint to kick the compositor.
+  // viewport repaint and restart the cast.
   setTimeout(async () => {
     if (!alive || !client.alive || framesSeen > 0) return;
     await cdpSend("Page.stopScreencast", {});
@@ -404,7 +434,7 @@ export async function attachBrowserView(bot, client, { width = 420, height = 640
     if (rr?.error && client.alive) {
       client.send({ kind: "browser-view", state: "error", error: rr.error.message || "Could not start live view" });
     }
-  }, 1800);
+  }, 1200);
   if (client.alive) {
     if (startRes?.error) {
       client.send({ kind: "browser-view", state: "error", error: startRes.error.message || "Could not start live view" });

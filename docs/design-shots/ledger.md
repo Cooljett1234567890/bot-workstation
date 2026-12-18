@@ -386,3 +386,16 @@ _Open: screencast frames stop arriving in `/tmp/probe-input2` after the live-che
 | LIVE-013 | 87 | Measured: probe-timing `keyMs 160 ms`; live-check g batch Run1 diff 30, Run2 26/26, Run3 missed tab click (retry/diag added), Run4 diff 30 + Muse `val:"zz"` + laterDiff 776 at 2287 ms; latest j batch 2/3 26/26, third diff -1 / laterMs 1829 | open |
 
 _Typing intermittently renders in Muse (`TEXTAREA val:"zz" focus:true`) while the app live image still shows the stale composer past 1.2 s; `img.decode()` frame pump tried and reverted; diagnose frame staleness next. GC- gate still awaits 2 of 3 r84 judges._
+
+## Muse live view determinism (round 87 follow-up, Jett report)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| LIVE-014 | 87f | Setup stall (`Connecting…`, `cardHidden:false`, no `/browser/view` upgrade): WS `hello` sent undecorated `store.listBots()` so a late `hello` overwrote the decorated bot list and removed `bot.web`; `/ws` now sends decorated bots | closed |
+| LIVE-015 | 87f | Selection/file race: `selectBot` guarded by monotonic `S.selectSeq` after every await; `loadFiles` checks `S.active === botId` | closed |
+| LIVE-016 | 87g | Typing frame staleness: CDP `Page.screencastFrameAck` withheld until the coalesced 10 fps frame is forwarded and withheld while the UI WS backlog ≥600 kB, pausing Chromium capture/encode under backpressure | closed |
+| LIVE-017 | 87g | Stable frame geometry: `Emulation.setDeviceMetricsOverride` applied before `startCast`; frames whose metadata dimensions mismatch `viewW/viewH` discarded; UI takes `vw/vh` from the `browser-view live` message; no-frame watchdog 1.2 s | closed |
+| LIVE-018 | 87h | Probe synchronisation: `ui/app.js` exposes `window.__appReady` after boot; `tools/live-check.mjs` waits for the new document's `__appReady` after reload instead of a fixed 2.4 s sleep (which raced the old DOM under load) | closed |
+| LIVE-019 | 87h | Typing metric: render latency computed from app `lastFrameAt` at the confirmed pixel diff, with probe read (`probeMs`) reported separately; `cropExpr` returns `{diff,lastFrameAt,frames}` instead of a bare number | closed |
+| LIVE-020 | 87h | Verification: **11 consecutive `live-check` runs 26/26** (k 8/8, final l 3/3, strays 0); typing 761–831 ms, diff 753–806, keys 99–420 ms, ~10 fps, 0 errors/failed HTTP | closed |
+
+_All round-87 live-view checks pass deterministically; GC- gate still awaits 2 of 3 r84 blind judges._

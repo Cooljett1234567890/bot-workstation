@@ -138,8 +138,8 @@ async function threadDims() {
   await send("Runtime.enable");
   await send("Network.enable");
   await send("Page.navigate", { url: BASE });
-  await sleep(2400);
-  await waitFor('document.querySelectorAll(".bot-row").length > 0', 5000);
+  await waitFor('document.readyState === "complete" && window.__appReady === true', 20000);
+  await sleep(150);
 
   // 1) main layout + select a bot via real click
   const layout = await evalJs(`(()=>{const pane=document.querySelector('#chat-pane'); const app=document.querySelector('#app'); return {paneH:pane?.clientHeight, winH:innerHeight, appSH:app?.scrollHeight, paneOverflow:getComputedStyle(pane).overflowY};})()`);
@@ -189,9 +189,13 @@ async function threadDims() {
     ws2.close();
   } catch {}
 
-  // 6) reload keeps the app alive
+  // 6) reload keeps the app alive (wait for the NEW document to finish booting;
+  // a fixed sleep raced the old DOM under CPU contention)
+  await evalJs(`window.__reloadToken = "old"`).catch(() => {});
   await send("Page.reload", { ignoreCache: true });
-  await sleep(2400);
+  await sleep(150);
+  await waitFor('document.readyState === "complete" && window.__appReady === true && window.__reloadToken === undefined', 20000);
+  await sleep(100);
   const reloaded = await evalJs(`({rows:document.querySelectorAll('.bot-row').length, pane:!!document.querySelector('#chat-pane'), overflow:getComputedStyle(document.querySelector('#chat-pane')||document.body).overflowY})`);
   check("Page.reload boots cleanly", reloaded && reloaded.rows > 0 && reloaded.pane, JSON.stringify(reloaded));
 
@@ -200,7 +204,7 @@ async function threadDims() {
   if (!webBot) check("web bot present", false, "no web bot in /api/bots");
   else {
     await mouseClick(`.bot-row[data-bot="${webBot.id}"]`);
-    await sleep(700);
+    await waitFor(`(()=>{const row=document.querySelector('.bot-row.active'); const inp=document.querySelector('#input'); return row?.dataset.bot===${JSON.stringify(webBot.id)} && /window/i.test(inp?.placeholder||'') ? true : null;})()`, 6000);
     const ph = await evalJs(`document.querySelector('#input')?.placeholder || ""`);
     check("web bot composer labelled as window action", /window/i.test(ph), ph);
     await mouseClick("#input");
@@ -240,7 +244,7 @@ async function threadDims() {
     }
     const liveReady = await waitFor(`(()=>{const d=window.__webViewDebug?.(); const img=document.querySelector('#web-live-img'); const ov=document.querySelector('#web-live-overlay'); return d && d.live && d.connected && d.frames>2 && img && img.naturalWidth>0 && ov && ov.hidden ? d : null;})()`, 20000);
     check("Browser panel streams live Muse frames over CDP", !!liveReady, JSON.stringify(liveReady));
-    const pane = await evalJs(`(()=>{const p=document.querySelector('#pane-browser'); if(!p) return null; const f=p.querySelector('iframe'); const btn=document.querySelector('#web-dedicated'); const br=btn?.getBoundingClientRect(); const img=document.querySelector('#web-live-img'); const ir=img?.getBoundingClientRect(); return {iframe:!!f, status:document.querySelector('#web-live-status')?.textContent.trim()||'', overlayHidden:!!document.querySelector('#web-live-overlay')?.hidden, btn:btn?.textContent.trim()||'', btnVisible:!!btn&&btn.offsetParent!==null, btnW:br?Math.round(br.width):0, btnH:br?Math.round(br.height):0, imgW:ir?Math.round(ir.width):0, imgH:ir?Math.round(ir.height):0, cardHidden:!!document.querySelector('#web-card')?.hidden};})()`);
+    const pane = await evalJs(`(()=>{const p=document.querySelector('#pane-browser'); if(!p) return null; const f=p.querySelector('iframe'); const btn=document.querySelector('#web-dedicated'); const br=btn?.getBoundingClientRect(); const img=document.querySelector('#web-live-img'); const ir=img?.getBoundingClientRect(); return {iframe:!!f, status:document.querySelector('#web-live-status')?.textContent.trim()||'', overlayHidden:!!document.querySelector('#web-live-overlay')?.hidden, btn:btn?.textContent.trim()||'', btnVisible:!!btn&&btn.offsetParent!==null, btnW:br?Math.round(br.width):0, btnH:br?Math.round(br.height):0, imgW:ir?Math.round(ir.width):0, imgH:ir?Math.round(ir.height):0, cardHidden:!!document.querySelector('#web-card')?.hidden, liveHidden:!!document.querySelector('#web-live')?.hidden, paneActive:p.classList.contains('active'), activeBot:document.querySelector('.bot-row.active')?.dataset.bot||null, webTitle:document.querySelector('#web-title')?.textContent||''};})()`);
     check("Browser panel has no iframe and shows Muse live", pane && !pane.iframe && pane.status === `${webBot.name} · live` && pane.overlayHidden && pane.cardHidden && pane.btnVisible && pane.btn === "Open window" && pane.imgW >= 300 && pane.imgH >= 300, JSON.stringify(pane));
 
     const snapExpr = `(()=>{const img=document.querySelector('#web-live-img'); if(!img||!img.naturalWidth) return null; const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; const x=c.getContext('2d'); x.drawImage(img,0,0); const d=x.getImageData(0,0,c.width,c.height).data; let h=2166136261, min=255, max=0, non=0; for(let i=0;i<d.length;i+=4){ if(d[i]<min)min=d[i]; if(d[i]>max)max=d[i]; h^=d[i]^(d[i+1]<<8)^(d[i+2]<<16); h=Math.imul(h,16777619); if(d[i]!==d[0]||d[i+1]!==d[1]||d[i+2]!==d[2]) non++; } return {hash:h>>>0,w:c.width,h:c.height,min,max,nonUniform:non,srcLen:img.src.length};})()`;
@@ -256,7 +260,7 @@ async function threadDims() {
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: cx, y: cy, button: "left", clickCount: 1 });
     await sleep(500);
     const dMouse = await evalJs(`window.__webViewDebug()`);
-    const cropExpr = (store) => `(()=>{const img=document.querySelector('#web-live-img'); const w=img.naturalWidth, h=img.naturalHeight; const sx=Math.floor(w*0.04), sy=Math.floor(h*0.80), sw=Math.ceil(w*0.92)-sx, sh=Math.ceil(h*0.92)-sy; const c=document.createElement('canvas'); c.width=sw;c.height=sh; const x=c.getContext('2d'); x.drawImage(img,sx,sy,sw,sh,0,0,sw,sh); ${store ? "window.__liveSnap=new Uint8ClampedArray(x.getImageData(0,0,sw,sh).data); return {w:sw,h:sh};" : "const d=x.getImageData(0,0,sw,sh).data; const a=window.__liveSnap; if(!a||a.length!==d.length) return -1; let n=0; for(let i=0;i<d.length;i+=4){ if(Math.abs(d[i]-a[i])>18||Math.abs(d[i+1]-a[i+1])>18||Math.abs(d[i+2]-a[i+2])>18) n++; } return n;"}})()`;
+    const cropExpr = (store) => `(()=>{const img=document.querySelector('#web-live-img'); const w=img.naturalWidth, h=img.naturalHeight; const sx=Math.floor(w*0.04), sy=Math.floor(h*0.80), sw=Math.ceil(w*0.92)-sx, sh=Math.ceil(h*0.92)-sy; const c=document.createElement('canvas'); c.width=sw;c.height=sh; const x=c.getContext('2d'); x.drawImage(img,sx,sy,sw,sh,0,0,sw,sh); ${store ? "window.__liveSnap=new Uint8ClampedArray(x.getImageData(0,0,sw,sh).data); return {w:sw,h:sh};" : "const d=x.getImageData(0,0,sw,sh).data; const a=window.__liveSnap; if(!a||a.length!==d.length) return {diff:-1,lastFrameAt:0,frames:0}; let n=0; for(let i=0;i<d.length;i+=4){ if(Math.abs(d[i]-a[i])>18||Math.abs(d[i+1]-a[i+1])>18||Math.abs(d[i+2]-a[i+2])>18) n++; } const dbg=window.__webViewDebug?.()||{}; return {diff:n,lastFrameAt:dbg.lastFrameAt||0,frames:dbg.frames||0};"}})()`;
     await evalJs(cropExpr(true));
     const diffComposerExpr = cropExpr(false);
     const tType = Date.now();
@@ -271,32 +275,40 @@ async function threadDims() {
     // measures the probe, not the app.
     await sleep(Math.max(0, 850 - (Date.now() - tType)));
     const tBeforeRead = Date.now();
-    const diff1 = await evalJs(diffComposerExpr).catch(() => 0);
+    const diff1 = await evalJs(diffComposerExpr).catch(() => ({ diff: -1, lastFrameAt: 0, frames: 0 }));
     const tRead = Date.now();
-    const typeLatency = tRead - tType;
+    const probeLatency = tRead - tType;
+    // Latency is when the frame carrying the text reached the app (lastFrameAt
+    // is recorded in the same WS handler that assigns img.src), not how long the
+    // probe's own canvas read took under CPU contention.
+    const typeLatency = diff1.lastFrameAt ? Math.min(probeLatency, Math.max(0, diff1.lastFrameAt - tType)) : probeLatency;
     const dKeys = await evalJs(`window.__webViewDebug()`);
     const snap1 = await evalJs(snapExpr);
     check("Mouse click reaches Muse through the live pane", dMouse && dMouse.sentMouse >= 3, JSON.stringify(dMouse));
-    if (diff1 <= 80) {
+    if (diff1.diff <= 80) {
       try {
+        const appInfo = await evalJs(`(()=>{const img=document.querySelector('#web-live-img'); const a=window.__liveSnap; return {idb:window.__webViewDebug(), natW:img.naturalWidth, natH:img.naturalHeight, complete:img.complete, srcLen:img.src.length, aLen:a?.length||0};})()`);
         const br2 = await httpJson(`/api/bots/${webBot.id}/browser`);
         const mp = br2.json?.profile?.port;
         const list2 = await (await fetch(`http://127.0.0.1:${mp}/json/list`)).json();
         const pg2 = list2.find((x) => x.type === "page");
         const mws = new WebSocket(pg2.webSocketDebuggerUrl);
         await new Promise((r) => (mws.onopen = r));
-        const mv = await new Promise((res) => {
+        const mres = await new Promise((res) => {
           mws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) res(m.result?.result?.value); };
           mws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(()=>{const a=document.activeElement; return {tag:a?.tagName, val:a?.value, ph:a?.getAttribute?.('placeholder'), focus:document.hasFocus()};})()`, returnByValue: true } }));
         });
         mws.close();
-        await sleep(500);
-        const diffLater = await evalJs(diffComposerExpr).catch(() => 0);
+        console.log("DIAG typing low diff; tMs", Date.now() - tType, "keyMs", tKeys - tType, "diff", JSON.stringify(diff1), "app", JSON.stringify(appInfo), "muse", JSON.stringify(mres));
+        const appSrc = await evalJs(`document.querySelector('#web-live-img')?.src || ""`);
+        if (appSrc.startsWith("data:image/jpeg;base64,")) fs.writeFileSync(`/tmp/live-fail-app-${Date.now()}.jpg`, Buffer.from(appSrc.slice(23), "base64"));
+        await sleep(400);
+        const diffLater = await evalJs(diffComposerExpr).catch(() => ({ diff: -1, lastFrameAt: 0, frames: 0 }));
         const laterDbg = await evalJs(`window.__webViewDebug()`);
-        console.log("DIAG typing low diff; muse", JSON.stringify(mv), "laterDiff", diffLater, "laterFrames", laterDbg?.frames, "laterMs", Date.now() - tType);
+        console.log("DIAG later; tMs", Date.now() - tType, "diff", diffLater.diff, "frames", laterDbg?.frames, "lastFrameAt", diffLater.lastFrameAt ? diffLater.lastFrameAt - tType : null, "lastFrameSrcLen", laterDbg?.lastFrameSrcLen);
       } catch (e) { console.log("DIAG muse inspect failed", e.message); }
     }
-    check("Typing renders in Muse's composer within 1.2s", dKeys && dKeys.sentKeys >= 4 && dKeys.frames > dMouse.frames && snap1 && snap1.hash !== snap0.hash && diff1 > 80 && typeLatency < 1200, JSON.stringify({ sentKeys: dKeys?.sentKeys, frames: `${dMouse?.frames} -> ${dKeys?.frames}`, composerDiffPixels: diff1, latencyMs: typeLatency, keyMs: tKeys - tType, waitMs: tBeforeRead - tKeys, readMs: tRead - tBeforeRead }));
+    check("Typing renders in Muse's composer within 1.2s", dKeys && dKeys.sentKeys >= 4 && dKeys.frames > dMouse.frames && snap1 && snap1.hash !== snap0.hash && diff1.diff > 80 && typeLatency < 1200, JSON.stringify({ sentKeys: dKeys?.sentKeys, frames: `${dMouse?.frames} -> ${dKeys?.frames}`, composerDiffPixels: diff1.diff, latencyMs: typeLatency, probeMs: probeLatency, frameAtMs: diff1.lastFrameAt ? diff1.lastFrameAt - tType : null, keyMs: tKeys - tType, waitMs: tBeforeRead - tKeys, readMs: tRead - tBeforeRead }));
 
     // Wheel scroll inside the live view changes the rendered page.
     await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: imgRect.x + imgRect.w / 2, y: imgRect.y + imgRect.h / 2, deltaX: 0, deltaY: 360 });
