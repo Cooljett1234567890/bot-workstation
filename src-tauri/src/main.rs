@@ -91,6 +91,11 @@ fn memory_report() -> serde_json::Value {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // Voice input needs microphone access in the embedded webview.
+        .on_permission_request(|_, kind| match kind {
+            tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+            _ => tauri::webview::PermissionResponse::Default,
+        })
         .manage(Sidecar(Mutex::new(spawn_core())))
         .invoke_handler(tauri::generate_handler![core_info, memory_report])
         .setup(|app| {
