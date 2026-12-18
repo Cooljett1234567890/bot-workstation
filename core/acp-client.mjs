@@ -4,16 +4,50 @@
 // existing t3-adapters speak, so anything that already works there works here.
 import { spawn } from "node:child_process";
 
-export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = () => {}, log = () => {} }) {
+export function createAcpClient({
+  command,
+  args = [],
+  env = {},
+  cwd,
+  onEvent = () => {},
+  log = () => {},
+  // T3's Antigravity launcher strips a fixed set of inherited vars before injecting
+  // its own allowlist (GEMINI_HOME, AGY_*, BROWSER, ...). Keep that parity here.
+  stripEnv = [],
+  inheritEnv = true,
+}) {
   let proc = null;
   let buf = "";
   let reqN = 0;
   const pending = new Map();
   let sessionId = null;
   let initialized = null;
+  let sessionInfo = null;
+  const strip = new Set(stripEnv.map((k) => k.toUpperCase()));
+
+  function buildEnv() {
+    const base = inheritEnv ? { ...process.env } : {};
+    if (strip.size) {
+      for (const k of Object.keys(base)) if (strip.has(k.toUpperCase())) delete base[k];
+    }
+    return { ...base, ...env };
+  }
+
+  function failPending(message) {
+    for (const [id, cb] of [...pending]) {
+      pending.delete(id);
+      cb({ error: { message } });
+    }
+  }
 
   function send(obj) {
-    proc.stdin.write(JSON.stringify(obj) + "\n");
+    if (!proc || !proc.stdin || proc.stdin.destroyed) return false;
+    try {
+      proc.stdin.write(JSON.stringify(obj) + "\n");
+      return true;
+    } catch {
+      return false;
+    }
   }
   function request(method, params, timeoutMs = 120000) {
     const id = `acp${++reqN}`;
@@ -26,7 +60,11 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
         clearTimeout(timer);
         resolve(r);
       });
-      send({ jsonrpc: "2.0", id, method, params });
+      if (!send({ jsonrpc: "2.0", id, method, params })) {
+        clearTimeout(timer);
+        pending.delete(id);
+        resolve({ error: { message: `${command || "process"} is not running` } });
+      }
     });
   }
 
@@ -46,7 +84,14 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
       return;
     }
     if (msg.method === "session/update") {
-      onEvent(msg.params?.update || msg.params);
+      const u = msg.params?.update || msg.params || {};
+      if (u.sessionUpdate === "config_option_update" && Array.isArray(u.configOptions)) {
+        if (sessionInfo) sessionInfo.configOptions = u.configOptions;
+      }
+      if (u.sessionUpdate === "available_models_update" && u.models) {
+        if (sessionInfo) sessionInfo.models = u.models;
+      }
+      onEvent(u);
       return;
     }
     if (msg.method === "session/request_permission") {
@@ -67,7 +112,19 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
   }
 
   async function start() {
-    proc = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    if (!command) return { error: { message: "no command configured" } };
+    proc = spawn(command, args, { cwd, env: buildEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    proc.on("error", (e) => {
+      log("acp spawn error:", e.message);
+      const p = proc;
+      proc = null;
+      initialized = null;
+      sessionId = null;
+      sessionInfo = null;
+      failPending(`${command} failed to start: ${e.message}`);
+      onEvent({ sessionUpdate: "proc_exit", code: null, error: e.message });
+      try { p?.kill("SIGTERM"); } catch {}
+    });
     proc.stdout.on("data", (d) => {
       buf += d.toString("utf8");
       let i;
@@ -82,6 +139,8 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
       proc = null;
       initialized = null;
       sessionId = null;
+      sessionInfo = null;
+      failPending(`${command || "process"} exited before responding (code ${code})`);
       onEvent({ sessionUpdate: "proc_exit", code });
     });
     initialized = await request(
@@ -94,7 +153,10 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
 
   async function newSession(cwdOverride) {
     const r = await request("session/new", { cwd: cwdOverride || cwd, mcpServers: [] }, 60000);
-    if (r?.sessionId) sessionId = r.sessionId;
+    if (r?.sessionId) {
+      sessionId = r.sessionId;
+      sessionInfo = r;
+    }
     return r;
   }
 
@@ -105,7 +167,25 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
 
   async function setModel(value) {
     if (!sessionId) return { error: { message: "no session" } };
+    // ACP v2 draft: session/set_model; fall back to the v1 config option shape.
+    const r = await request("session/set_model", { sessionId, modelId: value }, 15000);
+    if (!r?.error) {
+      if (sessionInfo?.models) sessionInfo.models.currentModelId = value;
+      return r;
+    }
     return request("session/set_config_option", { sessionId, configId: "model", value }, 15000);
+  }
+
+  async function setMode(modeId) {
+    if (!sessionId) return { error: { message: "no session" } };
+    const r = await request("session/set_mode", { sessionId, modeId }, 15000);
+    if (!r?.error && sessionInfo?.modes) sessionInfo.modes.currentModeId = modeId;
+    return r;
+  }
+
+  async function setConfigOption(configId, value) {
+    if (!sessionId) return { error: { message: "no session" } };
+    return request("session/set_config_option", { sessionId, configId, value }, 15000);
   }
 
   async function cancel() {
@@ -129,6 +209,8 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
     newSession,
     prompt,
     setModel,
+    setMode,
+    setConfigOption,
     cancel,
     dispose,
     get sessionId() {
@@ -139,6 +221,15 @@ export function createAcpClient({ command, args = [], env = {}, cwd, onEvent = (
     },
     get capabilities() {
       return initialized?.agentCapabilities || {};
+    },
+    get models() {
+      return sessionInfo?.models || null;
+    },
+    get modes() {
+      return sessionInfo?.modes || null;
+    },
+    get configOptions() {
+      return sessionInfo?.configOptions || [];
     },
   };
 }

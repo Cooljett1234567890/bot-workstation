@@ -209,7 +209,11 @@ server.on("upgrade", (req, socket) => {
       if (inst?.steer) await inst.steer(msg.text);
       return client.send({ kind: "steered", botId: msg.botId });
     }
-    if (msg.kind === "terminal-open") return terminalOpen(client, msg);
+    if (msg.kind === "terminal-open") {
+      // UI sends only {cwd, botId}; merge the bot's terminal preset (command/args/env).
+      const inst = msg.botId && store.getBot(msg.botId) ? instanceFor(msg.botId) : null;
+      return terminalOpen(client, { ...(inst?.terminal || {}), ...msg });
+    }
     if (msg.kind === "terminal-input") return terminalWrite(msg.sessionId, msg.data);
     if (msg.kind === "terminal-close") return terminalClose(msg.sessionId);
   };

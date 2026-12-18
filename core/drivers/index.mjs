@@ -4,6 +4,7 @@ import * as apiPi from "./api-pi.mjs";
 import * as hermes from "./hermes.mjs";
 import * as cliAcp from "./cli-acp.mjs";
 import * as codex from "./codex.mjs";
+import * as claude from "./claude.mjs";
 import * as t3Adapter from "./t3-adapter.mjs";
 import * as web from "./web.mjs";
 
@@ -12,6 +13,7 @@ export const DRIVERS = {
   hermes: hermes,
   "cli-acp": cliAcp,
   codex: codex,
+  "claude-code": claude,
   "t3-adapter": t3Adapter,
   web: web,
 };

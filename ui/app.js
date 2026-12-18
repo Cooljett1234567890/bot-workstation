@@ -318,6 +318,7 @@ const TYPE_LABEL = {
   "api-pi": "API lane",
   hermes: "Hermes profile",
   codex: "Codex",
+  "claude-code": "Claude Code",
   "cli-acp": "CLI harness",
   "t3-adapter": "Adapter app",
   web: "Web page",
@@ -1561,7 +1562,7 @@ function renderWizard(root) {
 
   if (WIZ.type === "cli-acp") {
     const sel = document.createElement("select");
-    for (const [id, p] of Object.entries({ antigravity: "Antigravity (ACP)", "antigravity-agy": "Antigravity (terminal)", opencode: "OpenCode (ACP)", "generic-acp": "Generic ACP command", "generic-terminal": "Generic terminal" })) {
+    for (const [id, p] of Object.entries({ antigravity: "Antigravity (ACP)", "antigravity-agy": "Antigravity (terminal)", opencode: "OpenCode (ACP)", "generic-acp": "Generic ACP command", "generic-terminal": "Generic terminal", "claude-code": "Claude Code (T3 stream-json)" })) {
       const o = document.createElement("option");
       o.value = id;
       o.textContent = p;
@@ -1604,7 +1605,15 @@ async function createFromWizard() {
     body.driver = { adapter: WIZ.adapter };
     body.model = WIZ.adapter === "capy" ? "particle/particle-1" : "";
   }
-  if (WIZ.type === "cli-acp") body.driver = { preset: WIZ.preset, command: WIZ.command };
+  if (WIZ.type === "cli-acp" && WIZ.preset === "claude-code") {
+    // Claude Code has its own T3 stream-json driver; keep the 6-card grid intact.
+    body.type = "claude-code";
+    body.driver = {};
+    body.model = "claude-opus-5-5";
+  } else if (WIZ.type === "cli-acp") {
+    body.driver = { preset: WIZ.preset, command: WIZ.command };
+    if (WIZ.preset.startsWith("antigravity")) body.model = "gemini-4-hydrogen";
+  }
   if (WIZ.type === "web") body.driver = { url: WIZ.url };
   const { bot } = await api("/api/bots", { body });
   return bot;

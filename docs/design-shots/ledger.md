@@ -444,3 +444,16 @@ _Phase 2 checkpoint commit. Surface-check 22/22 after restart. Live-check to be 
 - `tools/surface-check.mjs 7787` → **22/22 pass**; `tools/live-check.mjs 7787` → **26/26 pass**.
 - `desktopLock()` fixed so released empty lock reports idle (`computerStatus` ignores released health mirror); UI `.cu-lock` verified visible during live queue and hidden after release.
 - `hypr_close` fixed to call valid `hypr close_window` and only drop ownership on success; full launch→desktop list→close cycle verified in workspace 98.
+
+## Phase 3 acceptance — Codex / Antigravity / Claude Code (2026-12-18T09:53Z)
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| P3-001 | driver catalog | Codex (`codex app-server`), CLI harness (`cli-acp` ACP/terminal), Claude Code (`claude-code`), adapter + web registered; Claude Code carries explicit install-required note | verified live `/api/drivers` |
+| P3-002 | Codex | `codex app-server -c thread_unload_delay_secs=0`; models `gpt-6-luna`/`gpt-5.6-luna` with reasoning efforts low/medium/high/xhigh/max; live prompt reply `P3CODEX`; persisted transcript; spawn error handled | verified live |
+| P3-003 | Antigravity ACP | `agy acp --gemini-dir <bot profile> --app-data-dir antigravity-acp` with T3's env strip/inject; per-bot profile under bot harness; oauth token copied 0600; settings oauth-personal; swarm config copied | verified live |
+| P3-004 | Antigravity session | `session/new` advertises `gemini-4-hydrogen-{high,xhigh,medium,low}` + modes default/accept-edits/auto/plan + thought_level; live writes `set_model` low, `set_config_option thought_level` low, `set_mode` plan all confirmed on fresh session | verified live |
+| P3-005 | Antigravity prompt | Real ACP prompt reaches `agy acp` and returns Antigravity's own response; current verdict is honest `⚠ Individual quota reached` (protocol healthy, quota resets ~108 h — no model answer possible until reset) | verified live, quota-limited |
+| P3-006 | Claude Code | Native `claude.mjs` implements T3 Claude Agent SDK stream-json wire protocol: control_request `initialize`, user frames, stream_event deltas, result frame, auto-allow `can_use_tool`; no `claude` CLI on this box → `/test` returns install-required error, `models: []`, zero faked assistant messages | verified live (install-required) |
+| P3-007 | Generic ACP / terminal | Server merges bot terminal preset when UI opens only `{botId,cwd}`; generic terminal bot opens `/bin/sh` real PTY (`pty-script`) and echoes `/dev/pts/0` + `P42Y`; Antigravity terminal preset opens absolute `/home/jett/.local/bin/agy` in real PTY | verified live |
+
+_Phase 3 acceptance: `tools/phase3-check.mjs 7787 /tmp/phase3-check.json` → **12/12 pass**. After UI wizard update: `tools/surface-check.mjs` → **22/22 pass**, `tools/live-check.mjs` → **26/26 pass**. Note: Antigravity prompt is quota-blocked until reset; Claude Code CLI is not installed (install-required, never faked)._

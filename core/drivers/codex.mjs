@@ -89,7 +89,27 @@ export function create(ctx) {
   async function ensure() {
     if (proc && threadId) return;
     setStatus("starting");
-    proc = spawn("codex", ["app-server"], { cwd: paths.workspace, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, BOTWS_BOT_ID: bot.id } });
+    // T3's codexAppServerArgs: app-server plus thread_unload_delay_secs=0 (>=0.154.0).
+    proc = spawn("codex", ["app-server", "-c", "thread_unload_delay_secs=0"], {
+      cwd: paths.workspace,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, BOTWS_BOT_ID: bot.id },
+    });
+    proc.on("error", (e) => {
+      ctx.log("codex spawn error:", e.message);
+      const message = e.code === "ENOENT" ? "codex CLI was not found on PATH" : `codex failed to start: ${e.message}`;
+      for (const [id, cb] of [...pending]) {
+        pending.delete(id);
+        cb({ error: { message } });
+      }
+      proc = null;
+      threadId = null;
+      if (settle) {
+        settle({});
+        settle = null;
+      }
+      setStatus("error", message);
+    });
     proc.stdout.on("data", (d) => {
       buf += d.toString("utf8");
       let i;

@@ -21,12 +21,17 @@ function shq(s) {
   return `'${String(s).replace(/'/g, `'\\''`)}'`;
 }
 
-export function terminalOpen(client, { cwd, command, args, env, botId }) {
+export function terminalOpen(client, { cwd, command, args, env, botId, stripEnv }) {
   const sid = `t${++n}`;
   const shell = command || process.env.SHELL || "/bin/bash";
   const shellArgs = args || (command ? [] : ["-l"]);
   const dir = cwd && fs.existsSync(cwd) ? cwd : process.env.HOME;
-  const baseEnv = { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", COLUMNS: "100", LINES: "30", ...(env || {}), ...(botId ? { BOTWS_BOT_ID: botId } : {}) };
+  const inherited = { ...process.env };
+  const strip = new Set((stripEnv || []).map((k) => String(k).toUpperCase()));
+  if (strip.size) {
+    for (const k of Object.keys(inherited)) if (strip.has(k.toUpperCase())) delete inherited[k];
+  }
+  const baseEnv = { ...inherited, TERM: "xterm-256color", COLORTERM: "truecolor", COLUMNS: "100", LINES: "30", ...(env || {}), ...(botId ? { BOTWS_BOT_ID: botId } : {}) };
   const send = (obj) => {
     try {
       client.send(obj);

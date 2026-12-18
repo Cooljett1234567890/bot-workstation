@@ -203,31 +203,32 @@ round 74**, cited `round-74-panel-computer.png`. Moving to ED- bot editor (REF-0
 
 | Module | Lines | State |
 |---|---|---|
-| `core/server.mjs` | 477 | real — HTTP/WS, lifecycle, DM, group routing |
+| `core/server.mjs` | 562 | real — HTTP/WS, lifecycle, DM, group routing, terminal preset merge |
 | `core/mcp/hypruse.mjs` | 294 | real — hypruse shim, desktop lock, owned-window guard |
 | `core/drivers/api-pi.mjs` | 263 | real — Pi RPC per bot, isolated agent dir |
-| `core/drivers/t3-adapter.mjs` | 216 | real — DeepAI/Capy/Freebuff/FreeAI over ACP |
-| `core/drivers/hermes.mjs` | 186 | real — live profile link, gateway warning |
-| `core/council.mjs` | 181 | real — seats, target, GLM jester, Haley hook — **to move into `skills/council/`** |
+| `core/drivers/t3-adapter.mjs` | 220 | real — DeepAI/Capy/Freebuff/FreeAI over ACP |
+| `core/drivers/hermes.mjs` | 185 | real — live profile link, gateway warning |
+| `core/council.mjs` | 1 | compat re-export shim — real skill lives in `core/skills/council/` |
 | `core/botstore.mjs` | 170 | real — per-bot dirs, `avatarShape` |
-| `core/drivers/codex.mjs` | 167 | real — `codex app-server`, T3's path |
+| `core/drivers/codex.mjs` | 187 | real — `codex app-server` with T3 args `-c thread_unload_delay_secs=0`, spawn error handling |
+| `core/drivers/claude.mjs` | 368 | install-required — T3 Claude Agent SDK stream-json wire protocol; `claude` CLI not on PATH, honest error |
 | `core/lanes.mjs` | 165 | real — 6 lanes ready, commandcode dormant |
 | `ui/avatar.js` + `avatar-shapes.js` | 209 | real — 8 rakazo silhouettes, seeded |
-| `core/drivers/cli-acp.mjs` | 149 | real — Antigravity/OpenCode/generic |
-| `core/acp-client.mjs` | 144 | real — ACP JSON-RPC |
-| `core/groups.mjs` | 129 | real-ish — fan-out + loop cap, untested live |
-| `core/pi-config.mjs` | 124 | real — generates per-bot Pi config |
+| `core/drivers/cli-acp.mjs` | 344 | real — T3 Antigravity `agy acp` per-bot profile/env + OpenCode/generic ACP/terminal |
+| `core/acp-client.mjs` | 235 | real — ACP JSON-RPC, env strip/inject, session model/mode/config writes |
+| `core/groups.mjs` | 137 | real — fan-out + loop cap, verified live |
+| `core/pi-config.mjs` | 141 | real — generates per-bot Pi config |
 | `core/mcp/botnet.mjs` | 113 | real — `bot_message` / `bot_recall` |
-| `core/composio.mjs` | 108 | real-ish — per-bot entity, untested live |
+| `core/composio.mjs` | 108 | real — per-bot entity isolation, verified live |
 | `core/mcp.mjs` | 95 | partial — wiring only, no lazy loading |
-| `core/computer.mjs` | 77 | **thin** — lock + lane probes |
+| `core/computer.mjs` | 160 | real — shared FIFO desktop lock/queue, lane probes, status |
 | `core/extensions/isolation-guard.mjs` | 73 | real — verified 7/7 mechanical cases |
-| `core/browser.mjs` | 66 | **thin** — dedicated profile launch only |
-| `core/terminal.mjs` | 63 | **thin** — PTY or pipe fallback |
-| `core/computer-tests.mjs` | 53 | thin — one probe per lane |
-| `core/orchestrator.mjs` | 46 | **skeleton** — roster only, no delegation |
+| `core/browser.mjs` | 513 | real — CDP screencast live view, dedicated profiles |
+| `core/terminal.mjs` | 117 | real — real PTY via `/usr/bin/script -qfc`, env strip/preset |
+| `core/computer-tests.mjs` | 57 | real — per-bot Obscura profile probe + lane probes |
+| `core/orchestrator.mjs` | 85 | real — roster statuses + parallel fan-out delegation |
 | `core/drivers/driver.mjs` | 43 | real — the mod contract |
-| `core/skills/` | 0 | **EMPTY** — council must become a drop-in folder |
+| `core/skills/council/` | 181 + 29 | real — drop-in folder (`index.mjs` + `SKILL.md`) |
 
 Core RSS: ~79 MB. 4 bots live.
 
@@ -244,8 +245,8 @@ Core RSS: ~79 MB. 4 bots live.
    group chat with loop cap · computer use (Obscura per-bot screenshot; Chrome fallback
    with a reported reason; hypruse in a scratch workspace; two bots on Obscura in
    parallel; two requesting hypruse queue) · Composio per-bot entity isolation.
-4. **Phase 3:** Codex + Antigravity + Claude Code ported from T3, verified side by side;
-   generic ACP/terminal bot.
+4. **Phase 3 (DONE — `tools/phase3-check.mjs` 12/12):** Codex + Antigravity + Claude Code ported from T3, verified side by side;
+   generic ACP/terminal bot. Claude Code is install-required on this box; Antigravity protocol is live but currently quota-limited.
 5. **Phase 4:** DeepAI, Capy, Freebuff, FreeAI(disabled) as native drivers; council complete.
 6. **Phase 5:** Muse web tile with persistent login, notifications, queues, shortcuts,
    desktop entry, README.
@@ -305,4 +306,5 @@ python3 tools/measure.py --lw 1280 <png>            # measurements
 - **round 87 follow-up — deterministic Muse live view (Jett report)**: fixed the intermittent setup stall and typing staleness. Root causes: (1) the WebSocket `hello` sent raw `store.listBots()` (no decorated `web` field), so if `hello` arrived after boot's `/api/bots` it overwrote `S.bots` with Muse lacking `web.url` and the Browser tab silently fell back to the no-web card (`Connecting…`, no WS upgrade) — `core/server.mjs` now sends `store.listBots().map(decorate)`; (2) `selectBot` had no stale-response guard and `loadFiles` no active-bot guard — `ui/app.js` adds a monotonic `S.selectSeq` token checked after every await and re-checks `S.active`; (3) the CDP screencast ack was sent before the frame was forwarded, so Chromium kept capturing/encoding frames the coalescer threw away — `core/browser.mjs` now **holds `Page.screencastFrameAck` until the latest 10 fps frame is sent** (and withholds it while the UI socket backlog is ≥600 kB), which pauses upstream capture under backpressure and cut CPU pressure enough to make typing deterministic; also viewport override moved **before** `startCast` with stale-dimension frames discarded, `state.vw/vh` taken from the server `browser-view live` message, and the watchdog shortened to 1.2 s. Live verification on headless Chromium CDP (`node tools/live-check.mjs 7787 ...`): **11 consecutive runs 26/26 (k batch 8/8 + final l batch 3/3, strays 0)**; typing rendered in Muse's composer in **761–831 ms** (final batch 785–820 ms) with composer pixel diffs 753–806, key dispatch 99–420 ms, 10 fps frames, 0 console/page errors and 0 HTTP ≥400. Harness now waits for `window.__appReady` after reload (fixed 2.4 s sleep raced the old DOM under CPU load) and measures render latency from the frame arrival timestamp (`lastFrameAt`) plus confirmed pixels, reporting `probeMs` separately. **GC- gate still pending 2 of 3 r84 judges.**
 - **round 87 — Muse live-view stall diagnosis (WIP, open intermittent typing frame)**: fixed the server-side queue/lifecycle stalls: `core/ws.mjs` now notifies `onclose` reliably (`notifyClose()`, `end`/`close`/`error`) and exposes `buffered`; `core/browser.mjs` coalesces screencast frames to the newest one at ~10 fps (never dropping the final frame of a burst, quality 60), skips sends when the WS backlog is ≥600 kB, stops the screencast explicitly on cleanup and before starting, starts casting before applying the viewport override and calls `Page.bringToFront` so the resize guarantees a first frame, and runs a 1.8 s no-frame watchdog that forces a one-pixel viewport repaint before restarting the cast. `tools/live-check.mjs` now spawns/kills its headless Chromium as a detached process group (no strays), takes one composer-crop read at 850 ms instead of polling `drawImage`, disables CDP Network events before the browser pane (with Network enabled Chromium replays every screencast WebSocket frame to the probe and starves input dispatch), retries/records a missed browser-tab click, and on a low typing diff inspects Muse's textarea and re-reads 500 ms later. **Measured state:** probe-timing (`/tmp/probe-timing.mjs`) shows key dispatch `keyMs 160 ms` on a fresh page; live-check g batch (4 runs): Run1 FAIL `composerDiffPixels 30`, Run2 PASS `26/26`, Run3 missed browser-tab click (now guarded by retry/diag), Run4 FAIL `diff 30` with DIAG `muse {TEXTAREA, val:"zz", focus:true}` and `laterDiff 776` at `laterMs 2287` (previously up to `keyMs 1657 ms` in live-check). Latest j batch after the watchdog/repaint fix: **2 of 3 runs PASS 26/26**, third fails only the typing render check (`composerDiffPixels -1`, read aborted, `laterMs 1829`). The JPEG frame-pump experiment (`img.decode()` loop) was tried and reverted to direct `img.src` assignment; it did not remove the intermittent stale-composer frame. **Open:** typing sometimes renders in Muse (`val:"zz"` confirmed) but the app's live image still shows the stale composer past 1.2 s — diagnose frame latency/staleness on top of this commit; GC- gate still pending 2 of 3 r84 judges.
 
+- **Phase 3 acceptance — PASS (2026-12-18T09:53Z)**: permanent `tools/phase3-check.mjs` **12/12 pass**: driver catalog has Codex, CLI harness, Claude Code, adapter + web; Codex `codex app-server` models (`gpt-6-luna`/`gpt-5.6-luna`, efforts low/medium/high/xhigh/max) and live prompt `P3CODEX` persisted transcript; Antigravity `agy acp --gemini-dir <bot profile> --app-data-dir antigravity-acp` with T3 strip-then-inject env, per-bot profile `data/bots/<id>/harness/antigravity` (oauth token copied 0600, `settings.json` oauth-personal, swarm config), model surface `gemini-4-hydrogen-{high,xhigh,medium,low}`, driver notice + profile event, live prompt answered honestly `⚠ Individual quota reached` (protocol OK, quota resets ~108 h), ACP writes verified live `set_model` → low, `set_config_option thought_level` → low, `set_mode` → plan; Claude Code driver implements T3 stream-json protocol and honestly reports install-required (`claude` not found on PATH, `models: []`, no faked assistant reply); generic terminal bot via WS opens `/bin/sh` PTY `/dev/pts/0` + `P42Y` with preset args merged by server; Antigravity terminal preset opens absolute `/home/jett/.local/bin/agy` in a real PTY. UI wizard now offers the Claude Code harness option; after restart `tools/surface-check.mjs` **22/22** and `tools/live-check.mjs` **26/26**.
 - **Phase 2 acceptance — PASS (round 92 checkpoint 2)**: permanent `tools/phase2-check.mjs` runs 16/16 real checks: Hermes profiles live (4 profiles) + Hermes temp bot links live profile + AB- wizard Hermes tile options from API; orchestrator roster live status/tools; parallel agent-to-agent DM Alpha->Scout+Beta both replies + transcripts persisted (6.7s); group chat Alpha+Scout cap 2 both replied PING then loop pause system entry; computer API lanes + lock/queue; Obscura per-bot parallel profiles (~0.35s each); Chrome honest fallback reason (`--remote-debugging-port=9222`); hypruse real desktop launch foot in workspace 98 + listed + close via `hypr_close` (fixed `hypr_close` to use valid `hypr close_window` verb and preserve ownership on failed close); lock FIFO two waiting bots complete + queue empties + Computer pane live `Desktop lock: Alpha — phase2 hold · Waiting: Scout, Beta` and hides when idle (`desktopLock()` now treats released/empty as idle, health mirror ignored); terminal real PTY `/dev/pts/0` + `P42Y`; Composio per-bot entity isolation (gmail vs slack); council drop-in skill installed + state API. Also `tools/surface-check.mjs` **22/22** (after removing leftover Phase2 test group), `tools/live-check.mjs` **26/26**.
