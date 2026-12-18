@@ -149,8 +149,10 @@ no measurable delta, and the report names each specific difference that cannot c
   #ebebeb pill (no border), radius 13, height 26, x439–516 y817–842 = ref.
   r63 judges: omni 2 (protocol failure — cited file sizes, discarded),
   super-vl 9 (no in-scope discrepancy), capy 9 (close weight / badge outline).
-  r66 judges dispatched on the corrected shot. Ledger PL-001..PL-008 closed;
-  Open 0 cited `round-66-plugins.png`.
+  r66 judges: omni **10**, super-vl **10**, capy **10** (all three on
+  `/tmp/judge-pl-r66/pair-1.png|pair-2.png`; no in-scope discrepancies).
+  **PL- GATED at round 66**; ledger PL-001..PL-008 closed; Open 0, cited
+  `round-66-plugins.png`. Moving to ST- settings (REF-12), then CU-, ED-, GC-.
 
 ---
 

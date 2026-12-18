@@ -176,8 +176,11 @@ min 100 vs ours 104); description colour #7a7a7a (mean ink 157 vs ref 160);
 "Team" badge solid pill no border, bg #ebebeb (235 = ref), radius 13 px,
 height 26 px, rows x439–516 y817–842 vs ref x439–516 y817–842. Judges r63:
 omni 2 (protocol failure — cited file sizes; discarded), super-vl 9 (no
-in-scope discrepancy), capy 9 (close stroke, badge outline). r66 re-shot and
-re-judged with the measured fixes; r63/probe deltas all closed.
+in-scope discrepancy), capy 9 (close stroke, badge outline). r66 judges on the corrected shot: omni **10/10**, super-vl **10/10** (no in-scope
+discrepancy; only subpixel AA/host chrome), capy **10/10** ("modal rect, corner
+radii, header, close button, search field, chip rows, section labels, 2-col
+featured list, 56 px icon tiles, Add pills and team rows all match within 1–2 px").
+**PL- GATED at round 66**, cited `round-66-plugins.png`.
 
 Open: 0 (baseline 8 → 0, cited `round-66-plugins.png`).
 
