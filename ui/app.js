@@ -1830,62 +1830,182 @@ function openPlugins() {
   screen.querySelector(".pl-close").onclick = closePlugins;
   window.__closePlugins = closePlugins;
 }
-// ── groups ────────────────────────────────────────────────────────────
+// ── groups (GC- surface: dark modal matching REF-12 design system) ────
+function gcIcon(kind) {
+  const d = kind === "new"
+    ? '<path d="M12 5v14M5 12h14"/>'
+    : kind === "group"
+    ? '<path d="M4.6 7.2h14.8v9.2a1.8 1.8 0 0 1-1.8 1.8H6.4a1.8 1.8 0 0 1-1.8-1.8z"/><path d="M8.2 7.2V5.6A1.6 1.6 0 0 1 9.8 4h4.4a1.6 1.6 0 0 1 1.6 1.6v1.6M8.6 11.2h6.8M8.6 14.2h4.4"/>'
+    : '<circle cx="12" cy="8" r="3.2"/><path d="M5.4 19.4c.6-3.1 3.2-5.1 6.6-5.1s6 2 6.6 5.1"/>';
+  return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+}
+
 async function openGroups(opts = {}) {
-  const { groups } = await api("/api/groups");
-  S.groups = groups;
-  const { bodyEl } = openModal({
-    title: "Group chats",
-    wide: true,
-    body: (root) => renderGroups(root, opts),
-    actions: [{ label: "Close", ghost: true }],
-  });
-  renderGroups(bodyEl, opts);
-}
-function renderGroups(root, opts) {
-  root.innerHTML = "";
-  const name = document.createElement("input");
-  name.type = "text";
-  name.placeholder = "Group name";
-  const bots = el("div", "chips");
-  const picked = new Set(opts.addBot ? [opts.addBot] : []);
-  for (const b of S.bots) {
-    const c = el("button", "chip" + (picked.has(b.id) ? " on" : ""), b.name);
-    c.onclick = () => {
-      picked.has(b.id) ? picked.delete(b.id) : picked.add(b.id);
-      c.classList.toggle("on");
-    };
-    bots.appendChild(c);
+  let groups = [];
+  if (S._gcDemo) groups = S._gcDemo;
+  else {
+    try { const r = await api("/api/groups"); groups = r.groups || []; S.groups = groups; }
+    catch { groups = []; }
   }
-  const cap = document.createElement("input");
-  cap.type = "number";
-  cap.value = "10";
-  cap.min = "1";
-  const create = el("button", "btn primary", "Create group");
-  create.onclick = async () => {
-    if (!name.value.trim() || !picked.size) return toast("Name and at least two bots", "err");
-    await api("/api/groups", { body: { name: name.value.trim(), bots: [...picked], botTurnCap: Number(cap.value) } });
-    toast("Group created");
-    renderGroups(root, {});
+  const scrim = el("div", "scrim set-scrim");
+  const modal = el("div", "set-modal gc-modal");
+  const nav = el("div", "set-nav gc-nav");
+  const main = el("div", "set-main gc-main");
+  const close = el("button", "set-close");
+  close.innerHTML = `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg>`;
+  close.setAttribute("aria-label", "Close group chats");
+  close.onclick = closeModal;
+  main.appendChild(close);
+
+  let selected = opts.addBot ? "__new" : (opts.select || groups[0]?.id || "__new");
+  let picked = new Set(opts.addBot ? [opts.addBot] : []);
+
+  const addNav = (id, label, icon) => {
+    const btn = el("button");
+    btn.dataset.id = id;
+    btn.innerHTML = `<span class="set-ico">${icon}</span><span class="gc-nav-label">${escapeHtml(label)}</span>`;
+    btn.onclick = () => { selected = id; renderView(); };
+    nav.appendChild(btn);
   };
-  root.append(field("Name", name), field("Bots", bots), field("Bot-only turn cap", cap), create);
-  root.appendChild(el("div", "muted", "A group message goes to every bot; they coordinate and can @ each other. Isolation is unchanged — memory only moves by asking."));
-  if (S.groups.length) {
-    const list = el("div", "plugin-grid");
-    for (const g of S.groups) {
-      const card = el("div", "plugin");
-      const names = g.bots.map((id) => S.bots.find((b) => b.id === id)?.name || id).join(", ");
-      card.innerHTML = `<b>${g.name}</b><p>${names}</p><p class="muted">cap ${g.botTurnCap}</p>`;
-      const open = el("button", "btn ghost", "Open");
-      open.onclick = () => {
-        S.activeGroup = g.id;
-        closeModal();
-        toast(`Group "${g.name}" active — send a message to all ${g.bots.length} bots`);
-        $("#input").focus();
+  addNav("__new", "New group", gcIcon("new"));
+  for (const g of groups) addNav(g.id, g.name, gcIcon("group"));
+
+  const groupName = (g) => {
+    const bs = (g.bots || []).map((id) => S.bots.find((b) => b.id === id)).filter(Boolean);
+    if (bs.length) return bs.map((b) => b.name).join(", ");
+    return (g.bots || []).join(", ") || "No bots";
+  };
+
+  const renderView = () => {
+    [...nav.children].forEach((b) => b.classList.toggle("active", b.dataset.id === selected));
+    main.querySelectorAll(":scope > :not(.set-close)").forEach((n) => n.remove());
+    const body = el("div", "set-body gc-body");
+    main.appendChild(body);
+    const g = selected !== "__new" ? groups.find((x) => x.id === selected) : null;
+
+    if (!g) {
+      body.innerHTML = `<div class="set-title">New group</div>
+        <div class="set-card set-device">
+          <span class="set-dev-ico">${gcIcon("group")}</span>
+          <div class="set-dev-txt"><b>New group</b><span>• One shared thread · every bot keeps its own memory</span></div>
+        </div>
+        <div class="set-sec">Name and bots</div>
+        <div class="set-card gc-form">
+          <div class="gc-frow">
+            <div><b>Name</b><p>Shown in the chat header and group list</p></div>
+            <input class="gc-input" id="gc-name" type="text" placeholder="Group name" autocomplete="off" />
+          </div>
+          <div class="gc-frow gc-botsrow">
+            <div><b>Bots</b><p>Pick at least two bots to coordinate in this group</p></div>
+            <div class="gc-chips" id="gc-chips"></div>
+          </div>
+        </div>
+        <div class="set-sec">Bot-only turn cap</div>
+        <div class="set-card gc-capcard">
+          <div class="set-urow">
+            <div><b>Bot-only turn cap</b><p>Stops bot-to-bot replies after this many turns so a loop can't burn quota.</p></div>
+            <input class="gc-input gc-num" id="gc-cap" type="number" min="1" value="10" aria-label="Bot-only turn cap" />
+          </div>
+        </div>
+        <div class="set-sec">Create</div>
+        <div class="set-card gc-createcard">
+          <div class="set-urow">
+            <div><b>Create group</b><p>A group message goes to every bot; they coordinate and can @ each other. Isolation is unchanged — memory only moves by asking.</p></div>
+            <button class="set-btn gc-on" id="gc-create">Create</button>
+          </div>
+        </div>`;
+      const chips = body.querySelector("#gc-chips");
+      for (const b of S.bots) {
+        const c = el("button", "set-pill" + (picked.has(b.id) ? " on" : ""), escapeHtml(b.name));
+        c.type = "button";
+        c.onclick = () => { picked.has(b.id) ? picked.delete(b.id) : picked.add(b.id); c.classList.toggle("on"); };
+        chips.appendChild(c);
+      }
+      body.querySelector("#gc-create").onclick = async () => {
+        const nameEl = body.querySelector("#gc-name");
+        const capEl = body.querySelector("#gc-cap");
+        if (!nameEl.value.trim() || picked.size < 1) return toast("Name and at least two bots", "err");
+        if (S._gcDemo) return toast("Demo group — not saved");
+        try {
+          await api("/api/groups", { body: { name: nameEl.value.trim(), bots: [...picked], botTurnCap: Number(capEl.value) || 10 } });
+          toast("Group created");
+          closeModal();
+          openGroups();
+        } catch (e) { toast(e.message || "Could not create group", "err"); }
       };
-      card.appendChild(open);
-      list.appendChild(card);
+      return;
     }
-    root.appendChild(list);
-  }
+
+    const members = (g.bots || []).map((id) => S.bots.find((b) => b.id === id)).filter(Boolean);
+    const memberRows = members.length
+      ? members.slice(0, 2).map((b) => `<div class="set-trow">
+          <div><b>${escapeHtml(b.name)}</b><p>Own memory · own MCP · own session</p></div>
+          <span class="gc-av">${avatarSvg(b, { size: 24, interactive: false })}</span>
+        </div>`).join("")
+      : `<div class="set-trow"><div><b>No bots yet</b><p>Edit this group to add bots.</p></div></div>`;
+    const more = members.length > 2 ? `<span class="gc-more">+${members.length - 2} more</span>` : "";
+    body.innerHTML = `<div class="set-title">${escapeHtml(g.name)}</div>
+      <div class="set-card set-device">
+        <span class="set-dev-ico">${gcIcon("group")}</span>
+        <div class="set-dev-txt"><b>${escapeHtml(g.name)}</b><span>• ${members.length || g.bots.length} bots · shared thread${more ? " · " + more : ""}</span></div>
+      </div>
+      <div class="set-sec">Members</div>
+      <div class="set-card set-messages gc-members">${memberRows}</div>
+      <div class="set-sec">Bot-only turn cap</div>
+      <div class="set-card set-unavail"><span>Up to ${Number(g.botTurnCap) || 10} bot replies per human message</span></div>
+      <div class="set-sec">Group</div>
+      <div class="set-card set-updates gc-actions">
+        <div class="set-urow">
+          <div><b>Open group chat</b>
+            <p>Send one message to every bot in this group. They coordinate, can @ each other, and stop at the turn cap.</p>
+            <div class="set-schedule">${escapeHtml(groupName(g))}</div>
+          </div>
+          <button class="set-btn gc-on" id="gc-open">Open</button>
+        </div>
+        <div class="set-urow set-resetrow">
+          <div><b>Delete this group</b>
+            <p>Removes the group and its shared thread. Every bot keeps its own memory and settings.</p>
+          </div>
+          <button class="set-btn set-danger" id="gc-delete">Delete</button>
+        </div>
+      </div><div class="set-tail"></div>`;
+    body.querySelector("#gc-open").onclick = () => {
+      if (S._gcDemo) return toast("Demo group — not active");
+      S.activeGroup = g.id;
+      closeModal();
+      toast(`Group "${g.name}" active — send a message to all ${g.bots.length} bots`);
+      $("#input").focus();
+    };
+    body.querySelector("#gc-delete").onclick = async () => {
+      if (S._gcDemo) return toast("Demo group — not saved");
+      try {
+        await api(`/api/groups/${g.id}`, { method: "DELETE" });
+        toast("Group deleted");
+        closeModal();
+        openGroups();
+      } catch (e) { toast(e.message || "Could not delete group", "err"); }
+    };
+  };
+
+  modal.append(nav, main);
+  scrim.appendChild(modal);
+  scrim.onclick = (e) => e.target === scrim && closeModal();
+  document.getElementById("modal-root").appendChild(scrim);
+  renderView();
 }
+
+window.__demoGc = () => {
+  const ids = S.bots.slice(0, 4).map((b) => b.id);
+  const pair = [ids[0], ids[1]].filter(Boolean);
+  S._gcDemo = [
+    { id: "demo-g1", name: "Launch squad", bots: [ids[0], ids[2] || ids[1]].filter(Boolean), botTurnCap: 6 },
+    { id: "demo-g2", name: "Ops desk", bots: [ids[1], ids[3] || ids[2] || ids[0]].filter(Boolean), botTurnCap: 8 },
+    { id: "demo-g3", name: "Research crew", bots: pair, botTurnCap: 10 },
+    { id: "demo-g4", name: "Design review", bots: pair, botTurnCap: 10 },
+    { id: "demo-g5", name: "Growth huddle", bots: pair, botTurnCap: 10 },
+    { id: "demo-g6", name: "Support triage", bots: pair, botTurnCap: 10 },
+    { id: "demo-g7", name: "Data room", bots: pair, botTurnCap: 10 },
+  ];
+  return openGroups({ select: "demo-g3" });
+};
+window.__resetGc = () => { S._gcDemo = null; closeModal(); };

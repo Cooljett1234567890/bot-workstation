@@ -306,13 +306,13 @@ async function api(req, res, url) {
   if (p === "/api/roster") return json(res, 200, await roster(true));
 
   // ---- groups
-  if (p === "/api/groups" && req.method === "GET") return json(res, 200, { groups: groupStore.list() });
-  if (p === "/api/groups" && req.method === "POST") return json(res, 200, { group: groupStore.create(body) });
+  if (p === "/api/groups" && req.method === "GET") return json(res, 200, { groups: groupStore().list() });
+  if (p === "/api/groups" && req.method === "POST") return json(res, 200, { group: groupStore().create(body) });
   m = p.match(/^\/api\/groups\/([^/]+)$/);
   if (m) {
-    if (req.method === "GET") return json(res, 200, { group: groupStore.get(m[1]), messages: groupStore.messages(m[1]) });
-    if (req.method === "PATCH") return json(res, 200, { group: groupStore.update(m[1], body) });
-    if (req.method === "DELETE") return json(res, 200, groupStore.remove(m[1]));
+    if (req.method === "GET") return json(res, 200, { group: groupStore().get(m[1]), messages: groupStore().messages(m[1]) });
+    if (req.method === "PATCH") return json(res, 200, { group: groupStore().update(m[1], body) });
+    if (req.method === "DELETE") return json(res, 200, groupStore().remove(m[1]));
   }
   m = p.match(/^\/api\/groups\/([^/]+)\/send$/);
   if (m && req.method === "POST") {

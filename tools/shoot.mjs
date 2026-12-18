@@ -161,10 +161,14 @@ await ev(`window.__setLight ? window.__setLight(false) : false`);
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 await sleep(300);
 
-// 8. group chat dialog
-await ev(`[...document.querySelectorAll('.side-link')].find(b=>b.dataset.open==='groups')?.click()`);
-await sleep(1200);
+// 8. group chat dialog (GC-, REF-12 modal system) at logical 1280x728
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 728, deviceScaleFactor: 1, mobile: false });
+await ev(`window.__demoGc ? window.__demoGc() : false`);
+await sleep(900);
 await shot("groups");
+await ev(`window.__resetGc ? window.__resetGc() : false`);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+await sleep(300);
 
 // 9. create-first-bot onboarding (AB- surface) at REF-11 logical 1280x987
 await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);

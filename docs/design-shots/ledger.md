@@ -343,3 +343,15 @@ source for `AB-` (add-bot / import). **No code copied**; PolyForm Noncommercial 
 | ED-010 | 77–81 | Footer: plug ink (19,667)-(81,679), account avatar (12,698)-(35,720); options pitch 33 (row1 31), ask card y118–381, right Create Routine bg (1072,495)-(1172,524), icons (1232,11)-(1267,22) | closed |
 
 _ED- GATED at round 81: omni 10, super-vl 10, capy 10 on r81 pair; cited `round-81-bot-editor.png`._
+
+## GC- group chat manager modal (REF-12 dark modal system, 1280x728)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| GC-001 | 82–84 | Rebuilt `openGroups()` as `.set-modal gc-modal` (764×594, x258–1021/y69–663 at 1280×728) with shared scrim, 195px nav rail, close ink (995,86)-(1001,92) | closed |
+| GC-002 | 84 | Nav rail: 8 items (New group + 7 groups demo), active pill row 4 y168–193 matching REF-12 active row; ellipsis label cap 112px | closed |
+| GC-003 | 84 | Title ink (465,98)-(568,109); section labels aligned to REF-12 bands y209/365/455; card copy 12px/15px #a3a3a3 | closed |
+| GC-004 | 84 | Card stack geometry: device y119–182, members y226–338 (2×49px rows), unavailable y382–428, actions y472–637; Open/Dark pill + red Delete pill match Reset geometry | closed |
+| GC-005 | 82 | Fixed `core/server.mjs` group routes calling `groupStore()` factory (`list/create/get/messages/update/remove`); live smoke: POST/GET/DELETE `/api/groups` pass | closed |
+| GC-006 | 84 | Shoot step 8 forces logical 1280×728, runs `window.__demoGc()`/`__resetGc()`; real form (Name, bot chips, turn cap, Create) + Open/Delete wired to `/api/groups` | closed |
+
+_GC- round 84 shot `round-84-groups.png`; judges dispatched r84._
