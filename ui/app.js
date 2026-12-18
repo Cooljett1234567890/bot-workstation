@@ -968,11 +968,19 @@ async function toggleRecording() {
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Audio recording is not supported in this browser.", "err"); return; }
+  let stream = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (err) {
+      if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") throw err;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
     const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg", "audio/mp4"]
       .find((type) => { try { return MediaRecorder.isTypeSupported?.(type); } catch { return false; } });
-    const rec = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
+    let rec;
+    try { rec = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined); }
+    catch { rec = new MediaRecorder(stream); }
     recorder = rec; recordingStarted = Date.now(); recordingChunks = []; cancelRecording = false;
     rec.ondataavailable = (e) => { if (e.data?.size) recordingChunks.push(e.data); };
     rec.onstop = async () => {
@@ -997,6 +1005,7 @@ async function toggleRecording() {
     rec.start(); button.classList.add("recording"); button.setAttribute("aria-pressed", "true"); button.title = "Stop recording";
     toast("Recording… click the mic again to stop");
   } catch (err) {
+    try { stream?.getTracks().forEach((track) => track.stop()); } catch {}
     const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
     toast(denied ? "Microphone permission was denied. Allow microphone access and try again." : `Could not start recording: ${safeVoiceError(err)}`, "err");
   }
