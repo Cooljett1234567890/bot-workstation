@@ -1,6 +1,6 @@
 {
   "name": "bot-workstation",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "A unified bot workstation: one shell, many isolated bots.",
