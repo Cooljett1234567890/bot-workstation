@@ -96,6 +96,12 @@ await sleep(1200);
 await ev(`window.__demoAsk && window.__demoAsk()`);
 await sleep(400);
 await shot("main");
+// 1b. main 2-column state (REF-08 has no right panel)
+await ev(`document.getElementById("app").classList.add("panel-hidden")`);
+await sleep(300);
+await shot("main-2col");
+await ev(`document.getElementById("app").classList.remove("panel-hidden")`);
+await sleep(300);
 
 // 2. a thread with messages: send a prompt through the API, then reload the thread
 const botId = await ev(`(async () => {

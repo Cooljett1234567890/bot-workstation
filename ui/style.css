@@ -1611,3 +1611,6 @@ body.cu-light .web-live .btn.web-open {
 /* round-90: modal scrim parity with REF-12 (capy r89 findings) */
 .set-scrim { background: rgba(0,0,0,.80); }
 body.browser-chrome .traffic { z-index: 60; }
+
+/* round-91: scrim sharpness + neutral dim per REF-12 (capy r90 finding) */
+.set-scrim { background: rgba(0,0,0,.68); backdrop-filter: none; }
