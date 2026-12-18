@@ -143,8 +143,14 @@ no measurable delta, and the report names each specific difference that cannot c
   all in excluded OS chrome/content), capy **9** (close glyph 12×12 vs ref
   15×15 — confirmed real, queued r62; secondary text ink heavier than ref —
   queued r62; chip height identical 37 px both — discarded).
-- Source order: `round-61-plugins.png` is the current cited shot. Ledger
-  PL-001..PL-008; Open: 1 (close glyph).
+- Rounds 62–66: close glyph enlarged to 21 px SVG and lightened to #686868
+  (ink 81 px bbox 1181,122–1195,136 = REF-10 exact; min 104 vs ref 100);
+  description #7a7a7a (mean ink 157 vs ref 160); Team badge rebuilt as solid
+  #ebebeb pill (no border), radius 13, height 26, x439–516 y817–842 = ref.
+  r63 judges: omni 2 (protocol failure — cited file sizes, discarded),
+  super-vl 9 (no in-scope discrepancy), capy 9 (close weight / badge outline).
+  r66 judges dispatched on the corrected shot. Ledger PL-001..PL-008 closed;
+  Open 0 cited `round-66-plugins.png`.
 
 ---
 

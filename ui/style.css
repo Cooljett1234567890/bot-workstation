@@ -777,10 +777,11 @@ body.onboarding #app { visibility: hidden; }
 .pl-dialog * { box-sizing: border-box; }
 .pl-dialog::after { content: ""; position: absolute; right: 4px; top: 381px; width: 5px; height: 48px; border-radius: 3px; background: rgba(0,0,0,.095); }
 .pl-dialog .pl-close {
-  position: absolute; left: 1113px; top: 17px; width: 32px; height: 32px;
-  border: 0; background: transparent; color: #3b3b3b; cursor: pointer;
+  position: absolute; left: 1114px; top: 18px; width: 32px; height: 32px;
+  border: 0; background: transparent; color: #686868; cursor: pointer;
   display: grid; place-items: center; border-radius: 8px; padding: 0;
 }
+.pl-dialog .pl-close > svg { width: 21px; height: 21px; }
 .pl-dialog .pl-close:hover { background: #f0f0f0; }
 .pl-dialog .pl-title {
   position: absolute; left: 45px; top: 49.5px; margin: 0;
@@ -883,7 +884,7 @@ body.onboarding #app { visibility: hidden; }
   color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pl-item p {
-  margin: 3px 0 0; font-size: 19.2px; line-height: 22px; color: #6f6f6f;
+  margin: 3px 0 0; font-size: 19.2px; line-height: 22px; color: #7a7a7a;
   letter-spacing: .0045em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pl-add {
@@ -901,10 +902,10 @@ body.onboarding #app { visibility: hidden; }
   display: grid; place-items: center; font-size: 20px; font-weight: 500;
 }
 .pl-team-badge {
-  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 11.5px;
-  border-radius: 8px; border: 1px solid #ececec; background: #f6f6f6; color: #777; font-size: 14px; line-height: 24px;
-  white-space: nowrap; flex: none;
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 13px;
+  border-radius: 13px; border: 0; background: #ebebeb; color: #858585; font-size: 14px; line-height: 24px;
+  white-space: nowrap; flex: none; position: relative; top: -1px;
 }
 .pl-team-grid .pl-txt { position: relative; top: 0; }
-.pl-team-grid .pl-item-title { min-width: 0; }
+.pl-team-grid .pl-item-title { min-width: 0; gap: 8px; }
 .pl-team-grid .pl-item-title b { letter-spacing: .028em; }

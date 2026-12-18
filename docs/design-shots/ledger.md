@@ -170,7 +170,16 @@ secondary text ink ours #6f dominant vs ref lighter AA spread — queued r62;
 chip height/probes identical 37 px both — discarded; gmail icon tile under
 probe r62).
 
-Open: 1 (PL-008 close glyph 12×12 vs ref 15×15; cited `round-61-plugins.png`).
+Rounds 62–66 closed PL-008 and the badge chrome: close glyph ink 81 px
+(1181,122,1195,136) = REF-10 exact after 21 px SVG and colour #686868 (ref
+min 100 vs ours 104); description colour #7a7a7a (mean ink 157 vs ref 160);
+"Team" badge solid pill no border, bg #ebebeb (235 = ref), radius 13 px,
+height 26 px, rows x439–516 y817–842 vs ref x439–516 y817–842. Judges r63:
+omni 2 (protocol failure — cited file sizes; discarded), super-vl 9 (no
+in-scope discrepancy), capy 9 (close stroke, badge outline). r66 re-shot and
+re-judged with the measured fixes; r63/probe deltas all closed.
+
+Open: 0 (baseline 8 → 0, cited `round-66-plugins.png`).
 
 ## Colour (dark theme)
 
