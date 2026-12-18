@@ -123,20 +123,15 @@ await sleep(900);
 await shot("add-bot-wizard");
 await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
 
-// 4. bot editor
-await sleep(300);
-await ev(`(async () => {
-  const { bots } = await (await fetch('/api/bots')).json();
-  const b = bots[0];
-  const row = document.querySelector('#bot-list .bot-row[data-bot="' + b.id + '"]');
-  row?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 200 }));
-  return true;
-})()`);
+// 4. bot editor / new-bot setup state (REF-09, logical 1280x732)
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 732, deviceScaleFactor: 1, mobile: false });
+await sleep(250);
+await ev(`window.__demoEd && window.__demoEd()`);
 await sleep(600);
-await ev(`document.querySelector('.ctx-menu button')?.click()`);
-await sleep(1500);
 await shot("bot-editor");
-await ev(`document.querySelector('.scrim')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+await ev(`window.__resetEd && window.__resetEd()`);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+await sleep(250);
 
 // 5. settings (REF-12 logical 1280x728)
 await sleep(400);

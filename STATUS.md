@@ -283,3 +283,4 @@ npm run tauri:dev                                   # desktop shell
 node tools/shoot.mjs 7787 docs/design-shots round-N  # surface shots
 python3 tools/measure.py --lw 1280 <png>            # measurements
 ```
+- **round 75–77 — ED- bot editor / new-bot setup (REF-09, 1280×732 light)**: built `#ed-demo` + `body.ed-light` state (`window.__demoEd()`), shoot step 4 now forces 1280×732. Measured against `/tmp/ref09-lw.png`: sidebar 233px, ask card x246–793 y118–381, options pitch 33, selected pill y123–169, chat header avatar 18px, right-panel gear/chevrons 12/14px, composer plus circle 26px, footer account row (12,698)-(35,720). Shot: `docs/design-shots/round-77-bot-editor.png`. Ledger ED-001…ED-010 (r77 files committed).

@@ -370,6 +370,16 @@ window.__demoCu = () => {
   return true;
 };
 
+window.__demoEd = () => {
+  document.body.classList.add("ed-light");
+  const mk = (el, id, color, shape) => { if (el) el.innerHTML = avatarSvg({ id, avatarColor: color, avatarShape: shape }, { size: 34, interactive: false }); };
+  mk(document.getElementById("ed-av1"), "ed1", "#48b978", "blob");
+  mk(document.getElementById("ed-av2"), "ed2", "#8f6ff0", "hex");
+  mk(document.getElementById("ed-av3"), "ed3", "#8f6ff0", "hex");
+  return true;
+};
+window.__resetEd = () => { document.body.classList.remove("ed-light"); return true; };
+
 async function selectBot(botId) {
   S.active = botId;
   S.messages = [];

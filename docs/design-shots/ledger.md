@@ -327,3 +327,17 @@ sidebar-accent 8 % white · muted-foreground 66 % · border 10 % · the full 9-s
 format (name, instructions, avatar, skills, routines, memories). Cited as the spec
 source for `AB-` (add-bot / import). **No code copied**; PolyForm Noncommercial — see
 `refs/openbot/README-PROVENANCE.md`.
+
+## ED- bot editor / new-bot setup (REF-09, 1280x732 light)
+| ID | Round | Finding | Status |
+|----|-------|---------|--------|
+| ED-001 | 75 | Light `body.ed-light` state (#ed-demo) built: sidebar 233px + border, chat 725px, right panel; hides #app/#onboard/#modal-root | closed |
+| ED-002 | 75 | Traffic dots 11px #fa5f57/#f6c343/#4fc04d at x9/29/50 y11–22; plus ink (205,12)-(213,21) | closed |
+| ED-003 | 76 | Bot avatars rendered via `avatarSvg({id,avatarColor,avatarShape},{size,interactive:false})`; row1 green blob, row2/header purple hex | closed |
+| ED-004 | 76 | Ask card x246–793, y118–381; bg #eeeeee radius 16; title ink (258,132)-(486,142), sub (258,149)-(484,159) | closed |
+| ED-005 | 76 | Options container white, pitch 33px, letter chips x266–281, option texts x288–424 | closed |
+| ED-006 | 77 | Selected pill y123–169 (margin 5/10, padding 6, gap 4); row1 name ink (49,84)-(72,92) | closed |
+| ED-007 | 77 | Chat header avatar 18px, name ink x267 y13–21; bubble ink x258 y94–105 | closed |
+| ED-008 | 77 | Right panel: gear 12px / chevrons 14px ink (1230,10)-(1266,21); routines ink (1015,458)-(1228,481); Create Routine bg x1072–1172 y495–524 | closed |
+| ED-009 | 77 | Composer: plus circle 26px at x258, dark plus 11px (target center x266); input ink x268 y353–363 | open |
+| ED-010 | 77 | Footer: plug row up 1px + icon 15px; account avatar (12,698)-(35,720) | open |
