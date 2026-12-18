@@ -228,6 +228,13 @@ function renderSidebarTitle() {
   box.classList.add("empty");
 }
 
+async function reloadBots() {
+  const { bots } = await api("/api/bots");
+  S.bots = bots;
+  renderBots();
+  renderHead();
+}
+
 function renderBots() {
   renderSidebarTitle();
   const list = $("#bot-list");
