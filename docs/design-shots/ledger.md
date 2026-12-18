@@ -397,6 +397,7 @@ _Typing intermittently renders in Muse (`TEXTAREA val:"zz" focus:true`) while th
 | LIVE-018 | 87h | Probe synchronisation: `ui/app.js` exposes `window.__appReady` after boot; `tools/live-check.mjs` waits for the new document's `__appReady` after reload instead of a fixed 2.4 s sleep (which raced the old DOM under load) | closed |
 | LIVE-019 | 87h | Typing metric: render latency computed from app `lastFrameAt` at the confirmed pixel diff, with probe read (`probeMs`) reported separately; `cropExpr` returns `{diff,lastFrameAt,frames}` instead of a bare number | closed |
 | LIVE-020 | 87h | Verification: **11 consecutive `live-check` runs 26/26** (k 8/8, final l 3/3, strays 0); typing 761–831 ms, diff 753–806, keys 99–420 ms, ~10 fps, 0 errors/failed HTTP | closed |
+| LIVE-021 | 91–92 | Interactive re-smoke of gated surfaces: new `tools/surface-check.mjs` real-click tests main sidebar selection, AB- wizard/type switch/cancel, ED- context menu/editor tabs/SOUL/close, PL- chips/search/close, ST- nav switching/permissions/close, GC- group form/close, CU- panel tabs, zero runtime/network errors — **22/22 pass**; `live-check` r91 **26/26** (second run; first 25/26 timing flake) | closed |
 
 _All round-87 live-view checks pass deterministically; GC- gate still awaits 2 of 3 r84 blind judges._
 
