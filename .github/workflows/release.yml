@@ -43,6 +43,11 @@ jobs:
       - name: Install JS dependencies
         run: npm ci
 
+      - name: Read app version
+        id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2
         with:
@@ -53,8 +58,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.1' }}
-          releaseName: "Bot Workstation v0.1.1"
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.version.outputs.version) }}
+          releaseName: ${{ format('Bot Workstation v{0}', steps.version.outputs.version) }}
           releaseBody: "Bot Workstation desktop bundles: Linux AppImage, Windows installer EXE, and universal macOS DMG."
           releaseDraft: false
           prerelease: false
