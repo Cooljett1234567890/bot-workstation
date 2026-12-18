@@ -33,11 +33,11 @@ function push(entry) {
 }
 
 // Seats never see the target, prior scores, the round number, or the loop.
-function reviewPrompt(work, instruction) {
+export function reviewPrompt(work, instruction) {
   return [
     "Review the following work product, read-only.",
     "Return concise findings with severity and concrete evidence, then end with `Score X/10`.",
-    "Do not edit files. Do not speculate about how this will be graded.",
+    "Do not create, modify, or delete files or run commands that change the workspace. Do not speculate about how this will be graded.",
     "",
     "--- WORK PRODUCT ---",
     work,
@@ -63,6 +63,8 @@ export async function runCouncil(job = {}) {
   state = { running: true, target, startedAt: new Date().toISOString(), rounds: [], log: [] };
   writeJson(STATE, state);
   push({ phase: "start", worker, seats, target });
+  lastCritique = "";
+  const runId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
   const sendToBotSafe = async (botId, text, extra = {}) => {
     try {
@@ -72,9 +74,23 @@ export async function runCouncil(job = {}) {
     }
   };
 
-  const lastAssistant = (botId) => {
+  // Read the reply from this exact council conversation only; never fall back to a
+  // stale assistant message from an earlier or unrelated run.
+  const lastAssistant = (botId, conversationId) => {
     const arr = globalThis.__botwsMessages?.(botId) || [];
-    return [...arr].reverse().find((m) => m.role === "assistant")?.text || "";
+    return (
+      [...arr].reverse().find(
+        (m) => m.role === "assistant" && (!conversationId || m.conversationId === conversationId)
+      )?.text || ""
+    );
+  };
+
+  const seatName = (seatId) => {
+    try {
+      return store.getBot(seatId)?.name || seatId;
+    } catch {
+      return seatId;
+    }
   };
 
   let work = instruction;
@@ -89,19 +105,29 @@ export async function runCouncil(job = {}) {
       round === 1
         ? instruction
         : `${instruction}\n\nRevise your work per this critique, then output the full revised work:\n${lastCritique}`;
-    await sendToBotSafe(worker, workerPrompt, { conversationId: `council_${Date.now()}` });
-    work = lastAssistant(worker) || work;
-    push({ phase: "work", round, worker, work });
+    const workerConv = `council_${runId}_r${round}_worker`;
+    const workerRes = await sendToBotSafe(worker, workerPrompt, { conversationId: workerConv });
+    const workerText = lastAssistant(worker, workerConv) || (workerRes?.ok !== false ? workerRes?.reply || "" : "");
+    if (workerText) work = workerText;
+    push({ phase: "work", round, worker, work, ...(workerRes?.ok === false ? { error: workerRes.error } : {}) });
 
     // 2) every seat reviews in parallel, fresh, never told the target or round
     const seatRuns = seats.map(async (seatId) => {
-      await sendToBotSafe(seatId, reviewPrompt(work, instruction), { conversationId: `council_${Date.now()}` });
-      const text = lastAssistant(seatId);
+      const seatConv = `council_${runId}_r${round}_s_${String(seatId).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+      const res = await sendToBotSafe(seatId, reviewPrompt(work, instruction), { conversationId: seatConv });
+      const text =
+        res?.ok === false ? "" : lastAssistant(seatId, seatConv) || res?.reply || "";
       const m = text.match(/Score\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*10/i);
-      return { seat: seatId, name: store.getBot(seatId).name, score: m ? Number(m[1]) : null, critique: text };
+      const error = res?.ok === false ? String(res.error || "unavailable") : "";
+      return {
+        seat: seatId,
+        name: seatName(seatId),
+        score: m ? Number(m[1]) : null,
+        critique: text || `no score (${error || "no reply"})`,
+      };
     });
     const haleyRun = haleySeat ? haleyReview(work, instruction) : Promise.resolve(null);
-    const jesterRun = jester ? runJester(workerPrompt, work) : Promise.resolve(null);
+    const jesterRun = jester ? runJester(instruction, work) : Promise.resolve(null);
 
     const results = (await Promise.all([...seatRuns, haleyRun])).filter(Boolean);
     const jest = await jesterRun;

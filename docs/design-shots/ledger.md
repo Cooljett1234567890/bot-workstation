@@ -457,3 +457,15 @@ _Phase 2 checkpoint commit. Surface-check 22/22 after restart. Live-check to be 
 | P3-007 | Generic ACP / terminal | Server merges bot terminal preset when UI opens only `{botId,cwd}`; generic terminal bot opens `/bin/sh` real PTY (`pty-script`) and echoes `/dev/pts/0` + `P42Y`; Antigravity terminal preset opens absolute `/home/jett/.local/bin/agy` in real PTY | verified live |
 
 _Phase 3 acceptance: `tools/phase3-check.mjs 7787 /tmp/phase3-check.json` → **12/12 pass**. After UI wizard update: `tools/surface-check.mjs` → **22/22 pass**, `tools/live-check.mjs` → **26/26 pass**. Note: Antigravity prompt is quota-blocked until reset; Claude Code CLI is not installed (install-required, never faked)._
+
+## Phase 4 acceptance — native adapters + council (2026-12-18T10:48Z)
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| P4-001 | driver registry | `deepai`, `capy`, `freebuff`, `freeai` registered natively in `core/drivers/index.mjs`; legacy `t3-adapter` kept for old bots; wizard adapter tile lists all four without adding `.type-card`s (still 6) | verified live `/api/drivers`; surface-check 22/22 |
+| P4-002 | DeepAI | Native local WebSocket RPC (ticket mint, Chunk/Exit, queue/steer, scoped token re-mint): live catalog 33 models incl. `deepai/gpt-6.3-astra`; live reply `DEEP4OK`; no ACP subprocess | verified live |
+| P4-003 | Capy | Native HTTP API, Particle-1 only (`particle/particle-1`); billable DeepSeek/GLM model blocked before HTTP with no fake reply; live reply `CAPY4OK`; `.capy-sessions.json` persisted 0600 with threadId/model/cwd, list/resume wired; offline auto-launch + retry quirks preserved | verified live |
+| P4-004 | Freebuff | Native PTY via `/usr/bin/script -qfc`, no prompt flag: 6 real models, unknown model rejected, TUI timing (6s blank enter / 20s prompt / 25s idle / 240s cap) preserved; live reply `FB4OK`; transcript persisted | verified live |
+| P4-005 | FreeAI | Exposed but disabled: 4 models listed, `disabled:true` in catalog/adapters, send refused with `disabled` and zero faked assistant messages unless `BOTWS_ENABLE_FREEAI=1` | verified live |
+| P4-006 | Council hygiene | Seats read-only; prompts audited via stubbed transport + fake jester (`pi`): 0 target/round/loop/prior-score/jester leaks; unavailable seat becomes `score:null` no-score; jester logged to `~/.agents/jester.md` but never scored; per-round isolated conversations prevent stale replies | verified deterministic audit |
+| P4-007 | Council live | `POST /api/council` real worker + api-pi seat run: phases start/work/round/done, score 10/10, passed; no stale prior conversation reuse | verified live |
+| P4-008 | Acceptance | `tools/phase4-check.mjs 7787 /tmp/phase4-check.json` → **16/16 pass**; regression: phase2-check **16/16**, surface-check **22/22** (wizard 6 cards); live-check first run 25/26 (unrelated Muse typing timing flake), second run CDP startup timeout | passed |

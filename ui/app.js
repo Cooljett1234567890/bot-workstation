@@ -320,6 +320,10 @@ const TYPE_LABEL = {
   codex: "Codex",
   "claude-code": "Claude Code",
   "cli-acp": "CLI harness",
+  deepai: "DeepAI (local RPC)",
+  capy: "Capy (Particle-1 API)",
+  freebuff: "Freebuff (PTY)",
+  freeai: "FreeAI (disabled)",
   "t3-adapter": "Adapter app",
   web: "Web page",
 };
@@ -1549,7 +1553,12 @@ function renderWizard(root) {
 
   if (WIZ.type === "t3-adapter") {
     const sel = document.createElement("select");
-    for (const [id, a] of Object.entries({ capy: "Capy", deepai: "DeepAI", freebuff: "Freebuff", freeai: "FreeAI (disabled)" })) {
+    for (const [id, a] of Object.entries({
+      deepai: "DeepAI — native local RPC",
+      capy: "Capy — native API (Particle-1 only)",
+      freebuff: "Freebuff — native PTY CLI",
+      freeai: "FreeAI — disabled (poor models)",
+    })) {
       const o = document.createElement("option");
       o.value = id;
       o.textContent = a;
@@ -1558,6 +1567,14 @@ function renderWizard(root) {
     }
     sel.onchange = () => (WIZ.adapter = sel.value);
     root.appendChild(field("Adapter", sel));
+    const hint = el(
+      "div",
+      "status-line",
+      WIZ.adapter === "freeai"
+        ? "FreeAI is exposed but disabled by default; sends are refused unless explicitly enabled."
+        : "Native driver: same quirks as the T3 adapter, no Python subprocess."
+    );
+    root.appendChild(hint);
   }
 
   if (WIZ.type === "cli-acp") {
@@ -1602,8 +1619,16 @@ async function createFromWizard() {
   if (WIZ.type === "hermes") body.model = "hermes profile";
   if (WIZ.type === "codex") body.model = "gpt-6-luna";
   if (WIZ.type === "t3-adapter") {
-    body.driver = { adapter: WIZ.adapter };
-    body.model = WIZ.adapter === "capy" ? "particle/particle-1" : "";
+    body.type = WIZ.adapter;
+    body.driver = {};
+    body.model =
+      WIZ.adapter === "capy"
+        ? "particle/particle-1"
+        : WIZ.adapter === "deepai"
+          ? "deepai/gpt-6.3-astra"
+          : WIZ.adapter === "freebuff"
+            ? "deepseek-v4.1-flash-fast"
+            : "auto/coding:free";
   }
   if (WIZ.type === "cli-acp" && WIZ.preset === "claude-code") {
     // Claude Code has its own T3 stream-json driver; keep the 6-card grid intact.

@@ -5,6 +5,10 @@ import * as hermes from "./hermes.mjs";
 import * as cliAcp from "./cli-acp.mjs";
 import * as codex from "./codex.mjs";
 import * as claude from "./claude.mjs";
+import * as deepai from "./deepai.mjs";
+import * as capy from "./capy.mjs";
+import * as freebuff from "./freebuff.mjs";
+import * as freeai from "./freeai.mjs";
 import * as t3Adapter from "./t3-adapter.mjs";
 import * as web from "./web.mjs";
 
@@ -14,6 +18,10 @@ export const DRIVERS = {
   "cli-acp": cliAcp,
   codex: codex,
   "claude-code": claude,
+  deepai: deepai,
+  capy: capy,
+  freebuff: freebuff,
+  freeai: freeai,
   "t3-adapter": t3Adapter,
   web: web,
 };

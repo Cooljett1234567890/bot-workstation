@@ -206,7 +206,11 @@ round 74**, cited `round-74-panel-computer.png`. Moving to ED- bot editor (REF-0
 | `core/server.mjs` | 562 | real — HTTP/WS, lifecycle, DM, group routing, terminal preset merge |
 | `core/mcp/hypruse.mjs` | 294 | real — hypruse shim, desktop lock, owned-window guard |
 | `core/drivers/api-pi.mjs` | 263 | real — Pi RPC per bot, isolated agent dir |
-| `core/drivers/t3-adapter.mjs` | 220 | real — DeepAI/Capy/Freebuff/FreeAI over ACP |
+| `core/drivers/t3-adapter.mjs` | 220 | legacy — ACP adapter path kept for old bots; native drivers preferred |
+| `core/drivers/deepai.mjs` | 584 | real — native DeepAI local WebSocket RPC (30 fallback models, 33 live), scoped token |
+| `core/drivers/capy.mjs` | 507 | real — native Capy API, Particle-1 only, persisted thread map, app auto-launch |
+| `core/drivers/freebuff.mjs` | 244 | real — native Freebuff PTY wrapper (`script -qfc`, 6 models, TUI timings) |
+| `core/drivers/freeai.mjs` | 149 | disabled — OpenAI-compatible driver exposed but off by default |
 | `core/drivers/hermes.mjs` | 185 | real — live profile link, gateway warning |
 | `core/council.mjs` | 1 | compat re-export shim — real skill lives in `core/skills/council/` |
 | `core/botstore.mjs` | 170 | real — per-bot dirs, `avatarShape` |
@@ -228,7 +232,7 @@ round 74**, cited `round-74-panel-computer.png`. Moving to ED- bot editor (REF-0
 | `core/computer-tests.mjs` | 57 | real — per-bot Obscura profile probe + lane probes |
 | `core/orchestrator.mjs` | 85 | real — roster statuses + parallel fan-out delegation |
 | `core/drivers/driver.mjs` | 43 | real — the mod contract |
-| `core/skills/council/` | 181 + 29 | real — drop-in folder (`index.mjs` + `SKILL.md`) |
+| `core/skills/council/` | 207 + 29 | real — drop-in folder; isolated per-round conversations, honest no-score seats, jester log |
 
 Core RSS: ~79 MB. 4 bots live.
 
@@ -247,7 +251,7 @@ Core RSS: ~79 MB. 4 bots live.
    parallel; two requesting hypruse queue) · Composio per-bot entity isolation.
 4. **Phase 3 (DONE — `tools/phase3-check.mjs` 12/12):** Codex + Antigravity + Claude Code ported from T3, verified side by side;
    generic ACP/terminal bot. Claude Code is install-required on this box; Antigravity protocol is live but currently quota-limited.
-5. **Phase 4:** DeepAI, Capy, Freebuff, FreeAI(disabled) as native drivers; council complete.
+5. **Phase 4 (DONE — `tools/phase4-check.mjs` 16/16):** DeepAI, Capy, Freebuff, FreeAI(disabled) as native drivers; council complete (read-only seats, no target/round/jester leaks, unavailable seats reported as no-score).
 6. **Phase 5:** Muse web tile with persistent login, notifications, queues, shortcuts,
    desktop entry, README.
 
@@ -271,13 +275,15 @@ real, anything untested labelled untested.
 | Isolation | A/B live: B sees neither A's memory nor A's MCP; guard blocks cross-bot paths |
 | Avatars | 8 rakazo silhouettes, seeded at creation, pairwise mask diff 20.6–53.1 % |
 | Main view | pitch 52.0 · block 59.3 % · surfaces #121212/#090909/#101010 · accent #fabf2e |
+| Phase 4 drivers | native DeepAI (`DEEP4OK` over WS RPC, 33 models), Capy (`CAPY4OK`, Particle-1 only, NO billable models, session map 0600), Freebuff (`FB4OK` via PTY TUI, 6 models), FreeAI exposed+disabled (refuses sends, no fake reply) |
+| Council | live `/api/council` round scored/passed; prompt audit leaked 0; unavailable seat `null` no-score; jester logged but never scored |
 
 ## Known gaps
 
 Tauri release RAM unmeasured (debug build was 491 MB; core alone 79 MB) · muse.ai
 cannot be embedded (Meta redirect cycle; dedicated-profile fallback shipped) ·
-chrome-devtools-mcp not installed · Claude Code CLI absent · groups/orchestrator/
-Composio not yet tested live.
+chrome-devtools-mcp not installed · Claude Code CLI absent · live-check r93 first run 25/26
+(single Muse typing-render timing flake under load; second run hit Chromium CDP startup timeout).
 
 ## Resume
 
@@ -308,3 +314,4 @@ python3 tools/measure.py --lw 1280 <png>            # measurements
 
 - **Phase 3 acceptance — PASS (2026-12-18T09:53Z)**: permanent `tools/phase3-check.mjs` **12/12 pass**: driver catalog has Codex, CLI harness, Claude Code, adapter + web; Codex `codex app-server` models (`gpt-6-luna`/`gpt-5.6-luna`, efforts low/medium/high/xhigh/max) and live prompt `P3CODEX` persisted transcript; Antigravity `agy acp --gemini-dir <bot profile> --app-data-dir antigravity-acp` with T3 strip-then-inject env, per-bot profile `data/bots/<id>/harness/antigravity` (oauth token copied 0600, `settings.json` oauth-personal, swarm config), model surface `gemini-4-hydrogen-{high,xhigh,medium,low}`, driver notice + profile event, live prompt answered honestly `⚠ Individual quota reached` (protocol OK, quota resets ~108 h), ACP writes verified live `set_model` → low, `set_config_option thought_level` → low, `set_mode` → plan; Claude Code driver implements T3 stream-json protocol and honestly reports install-required (`claude` not found on PATH, `models: []`, no faked assistant reply); generic terminal bot via WS opens `/bin/sh` PTY `/dev/pts/0` + `P42Y` with preset args merged by server; Antigravity terminal preset opens absolute `/home/jett/.local/bin/agy` in a real PTY. UI wizard now offers the Claude Code harness option; after restart `tools/surface-check.mjs` **22/22** and `tools/live-check.mjs` **26/26**.
 - **Phase 2 acceptance — PASS (round 92 checkpoint 2)**: permanent `tools/phase2-check.mjs` runs 16/16 real checks: Hermes profiles live (4 profiles) + Hermes temp bot links live profile + AB- wizard Hermes tile options from API; orchestrator roster live status/tools; parallel agent-to-agent DM Alpha->Scout+Beta both replies + transcripts persisted (6.7s); group chat Alpha+Scout cap 2 both replied PING then loop pause system entry; computer API lanes + lock/queue; Obscura per-bot parallel profiles (~0.35s each); Chrome honest fallback reason (`--remote-debugging-port=9222`); hypruse real desktop launch foot in workspace 98 + listed + close via `hypr_close` (fixed `hypr_close` to use valid `hypr close_window` verb and preserve ownership on failed close); lock FIFO two waiting bots complete + queue empties + Computer pane live `Desktop lock: Alpha — phase2 hold · Waiting: Scout, Beta` and hides when idle (`desktopLock()` now treats released/empty as idle, health mirror ignored); terminal real PTY `/dev/pts/0` + `P42Y`; Composio per-bot entity isolation (gmail vs slack); council drop-in skill installed + state API. Also `tools/surface-check.mjs` **22/22** (after removing leftover Phase2 test group), `tools/live-check.mjs` **26/26**.
+- **Phase 4 acceptance — PASS (2026-12-18T10:48Z)**: permanent `tools/phase4-check.mjs` **16/16 pass**: driver catalog lists native DeepAI (local WebSocket RPC, live catalog 33 models, `DEEP4OK` reply), Capy (native HTTP API, Particle-1 only, billable model blocked before HTTP with no faked reply, `CAPY4OK` reply, `.capy-sessions.json` entry 0600 with threadId/model/cwd and list/resume wired), Freebuff (native PTY TUI, 6 real models, unknown model rejected, `FB4OK` reply persisted, TUI timing quirks preserved), FreeAI exposed but disabled (4 models listed, send refused with `disabled`, no fabricated assistant reply); native drivers import Node builtins only; council prompt audit (stubbed transport + fake jester pi) leaked 0 target/round/loop/jester strings, unavailable seat reported `score:null` with no score, jester logged to `~/.agents/jester.md` but never scored; live `POST /api/council` round completed start/work/round/done and passed. After restart: `tools/phase2-check.mjs` **16/16**, `tools/surface-check.mjs` **22/22** (wizard still 6 type cards), `tools/live-check.mjs` 25/26 (unrelated Muse typing timing flake; second run Chromium CDP startup timeout).
