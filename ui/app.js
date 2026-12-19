@@ -34,6 +34,10 @@ const S = {
   queues: {},
   notifications: [],
   notifOpen: false,
+  needs: null,
+  needsOpen: false,
+  cronRoutines: [],
+  pendingDeliveries: JSON.parse(localStorage.getItem("botws.pendingDeliveries") || "{}"),
   voice: { hasGroqKey: false, keySource: null, sttModel: "whisper-large-v3-turbo", ttsProvider: "edge-tts", voice: "", rate: "+0%", autoSpeak: false, autoSend: false, voices: [], rates: ["-15%", "-10%", "-5%", "+0%", "+5%", "+10%", "+15%"] },
 };
 let recorder = null, recordingStarted = 0, recordingChunks = [], cancelRecording = false;
@@ -61,13 +65,31 @@ async function api(path, opts = {}) {
   return j;
 }
 
+function savePendingDeliveries() {
+  try { localStorage.setItem("botws.pendingDeliveries", JSON.stringify(S.pendingDeliveries)); } catch {}
+}
+function removePendingDelivery(id) {
+  if (!id) return;
+  if (S.pendingDeliveries[id]) { delete S.pendingDeliveries[id]; savePendingDeliveries(); }
+}
+function newDeliveryId() {
+  return `dl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/ws`);
   S.socket = ws;
   ws.onmessage = (e) => onEvent(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1200);
-  ws.onopen = () => ws.send(JSON.stringify({ kind: "ping" }));
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ kind: "ping" }));
+    const pending = Object.values(S.pendingDeliveries);
+    if (pending.length) ws.send(JSON.stringify({ kind: "delivery-sync", ids: pending.map((x) => x.id) }));
+    for (const p of pending) {
+      if (p && p.id && p.botId && p.text) ws.send(JSON.stringify({ kind: "send", id: p.id, botId: p.botId, text: p.text, conversationId: p.conversationId }));
+    }
+  };
 }
 
 function send(obj) {
@@ -81,8 +103,53 @@ function onEvent(ev) {
       S.drivers = ev.drivers;
       S.bots = ev.bots;
       S.queues = ev.queues || {};
+      if (ev.needs) S.needs = ev.needs;
       renderBots();
       renderQueue();
+      renderNeedsBadge();
+      loadNeeds();
+      loadCronRoutines();
+      break;
+    case "sent":
+      if (ev.deliveryId || ev.id) removePendingDelivery(ev.deliveryId || ev.id);
+      break;
+    case "delivery":
+      handleDeliveryEvent(ev);
+      break;
+    case "delivery-state":
+      for (const rec of ev.states || []) {
+        if (!rec) continue;
+        if (["accepted", "replied", "failed"].includes(rec.state)) removePendingDelivery(rec.id);
+      }
+      loadNeeds();
+      break;
+    case "approval":
+      if (ev.approval) {
+        notify({ title: "Approval needed", text: `${ev.approval.title || ev.approval.tool || "A bot is asking"}`, botId: ev.approval.botId, level: "info" });
+      }
+      loadNeeds();
+      break;
+    case "approval-resolved":
+      if (S.needs?.blocked) S.needs.blocked = S.needs.blocked.filter((x) => !(x.kind === "approval" && x.id === ev.id));
+      renderNeedsBadge();
+      if (S.needsOpen) renderNeeds();
+      loadNeeds();
+      break;
+    case "needs":
+      if (ev.needs) { S.needs = ev.needs; renderNeedsBadge(); if (S.needsOpen) renderNeeds(); }
+      break;
+    case "routines":
+      S.cronRoutines = ev.routines || [];
+      renderRoutines();
+      break;
+    case "routine-run":
+      loadNeeds();
+      loadCronRoutines();
+      if (ev.status === "error" || ev.ok === false) {
+        notify({ title: "Routine failed", text: ev.summary || ev.routine?.name || "Routine failed", botId: ev.botId || ev.routine?.botId, level: "error" });
+      }
+      break;
+    case "message":
       break;
     case "bots-changed":
       reloadBots();
@@ -461,7 +528,7 @@ window.__demoEd = () => {
 };
 window.__resetEd = () => { document.body.classList.remove("ed-light"); return true; };
 
-async function selectBot(botId) {
+async function selectBot(botId, { conversationId = null, scrollMessageId = null } = {}) {
   // Guard against out-of-order responses: a slow earlier selection (e.g. the
   // boot-time default bot) must never overwrite a bot the user just clicked.
   const token = (S.selectSeq = (S.selectSeq || 0) + 1);
@@ -472,17 +539,30 @@ async function selectBot(botId) {
   renderHead();
   const { conversations } = await api(`/api/bots/${botId}/conversations`);
   if (token !== S.selectSeq) return;
-  S.conversation = conversations[0]?.id || `c_${new Date().toISOString().slice(0, 10)}`;
-  if (conversations[0]) {
-    const { messages } = await api(`/api/bots/${botId}/conversation/${conversations[0].id}`);
-    if (token !== S.selectSeq) return;
-    S.messages = messages.map((m) => (m.kind === "message" ? m : m));
+  const chosen = conversationId && conversations.some((c) => c.id === conversationId) ? conversationId : conversations[0]?.id;
+  S.conversation = chosen || `c_${new Date().toISOString().slice(0, 10)}`;
+  if (chosen || conversationId) {
+    try {
+      const { messages } = await api(`/api/bots/${botId}/conversation/${encodeURIComponent(S.conversation)}`);
+      if (token !== S.selectSeq) return;
+      S.messages = messages;
+    } catch {}
   }
   renderThread();
   renderQueue();
   loadFiles();
   loadWebPane();
   renderHead();
+  if (scrollMessageId) {
+    setTimeout(() => {
+      const node = [...document.querySelectorAll(`#thread [data-mid]`)].find((n) => n.dataset.mid === String(scrollMessageId));
+      if (node) {
+        node.scrollIntoView({ block: "center" });
+        node.classList.add("msg-flash");
+        setTimeout(() => node.classList.remove("msg-flash"), 1600);
+      }
+    }, 60);
+  }
   $("#input").focus();
 }
 
@@ -751,6 +831,7 @@ function ensureAuxUi() {
       ["Alt ↑ / Alt ↓", "Previous / next bot"],
       ["Ctrl / ⌘ Shift M", "Focus message composer"],
       ["Ctrl / ⌘ Shift U", "Toggle notifications"],
+      ["Ctrl / ⌘ Shift W", "Open Needs you"],
       ["Ctrl / ⌘ /", "Toggle this shortcut list"],
       ["Esc", "Close panels and dialogs"],
     ];
@@ -916,14 +997,47 @@ function takeControl(lane) {
   }
 }
 
+async function loadCronRoutines() {
+  try {
+    const { routines } = await api("/api/routines");
+    S.cronRoutines = routines || [];
+    renderRoutines();
+  } catch {}
+}
+
+function routineWhen(r) {
+  if (!r) return "";
+  if (r.nextRunAt) {
+    const t = new Date(r.nextRunAt);
+    return `next ${t.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+  }
+  return r.enabled === false ? "paused" : r.schedule || "";
+}
+
 function renderRoutines() {
   const ul = $("#routine-list");
+  if (!ul) return;
   ul.innerHTML = "";
-  $("#routine-count").textContent = String(S.routines.length);
-  for (const r of S.routines) {
-    const li = el("li");
-    li.append(el("span", "", r.label));
-    li.append(el("span", "muted", new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+  const list = S.cronRoutines || [];
+  const count = $("#routine-count");
+  if (count) count.textContent = String(list.length);
+  for (const r of list) {
+    const li = el("li", "routine-row");
+    const dotClass = r.lastStatus === "error" || r.lastStatus === "failed" ? "err" : r.lastStatus === "ok" || r.lastStatus === "success" ? "ok" : "";
+    const left = el("span");
+    left.innerHTML = `<i class="r-dot ${dotClass}"></i>${escapeHtml(r.name || "Routine")}`;
+    li.append(left);
+    li.append(el("span", "muted", routineWhen(r)));
+    li.title = "Edit routine";
+    li.onclick = () => openRoutineDialog(r);
+    ul.appendChild(li);
+  }
+  if (!list.length) {
+    const li = el("li", "routine-add");
+    const b = el("button", "btn ghost", "+ Create routine");
+    b.type = "button";
+    b.onclick = () => openRoutineDialog();
+    li.appendChild(b);
     ul.appendChild(li);
   }
 }
@@ -950,7 +1064,10 @@ async function submit() {
   if (S.activeGroup) {
     await api(`/api/groups/${S.activeGroup}/send`, { body: { text } });
   } else {
-    send({ kind: "send", botId: S.active, text, conversationId: S.conversation });
+    const id = newDeliveryId();
+    S.pendingDeliveries[id] = { id, botId: S.active, text, conversationId: S.conversation, at: Date.now() };
+    savePendingDeliveries();
+    send({ kind: "send", id, botId: S.active, text, conversationId: S.conversation });
   }
 }
 
@@ -1053,11 +1170,12 @@ function switchPanel(tab) {
   if (tab === "browser") loadWebPane();
 }
 
-async function loadFiles() {
+async function loadFiles(rel = ".") {
   if (!S.active) return;
   const botId = S.active;
   try {
-    const { path: p, entries } = await api(`/api/bots/${botId}/workspace`);
+    const q = rel && rel !== "." ? `?path=${encodeURIComponent(rel)}` : "";
+    const { path: p, entries } = await api(`/api/bots/${botId}/workspace${q}`);
     if (S.active !== botId) return;
     $("#files-path").textContent = `workspace/${p === "." ? "" : p}`;
     const ul = $("#files-list");
@@ -1407,6 +1525,8 @@ async function boot() {
   renderBots();
   renderHead();
   renderRoutines();
+  loadNeeds();
+  loadCronRoutines();
   if (bots.length) await selectBot(bots[0].id);
   else { renderThread(); openOnboard(); }
   pollHealth();
@@ -1447,6 +1567,11 @@ function bindChrome() {
       }
     });
   }
+  $("#side-needs")?.addEventListener("click", toggleNeeds);
+  $("#needs-close")?.addEventListener("click", closeNeeds);
+  $("#needs-refresh")?.addEventListener("click", loadNeeds);
+  $("#needs-scrim")?.addEventListener("click", (e) => { if (e.target.id === "needs-scrim") closeNeeds(); });
+  document.querySelectorAll(".ed-routines button").forEach((b) => b.addEventListener("click", () => openRoutineDialog()));
   $("#btn-attach").onclick = () => toast("Attach: drop a file path into the message for now.");
   $("#btn-mic")?.addEventListener("click", toggleRecording);
   $("#foot-add-btn")?.addEventListener("click", () => openAddBot());
@@ -1478,6 +1603,8 @@ function bindChrome() {
       if (what === "settings") openSettings();
       if (what === "plugins") openPlugins();
       if (what === "groups") openGroups();
+      if (what === "needs") openNeeds();
+      if (what === "routines") openRoutineDialog();
     };
   });
   document.addEventListener("keydown", (e) => {
@@ -1485,6 +1612,7 @@ function bindChrome() {
     if (e.key === "Escape") {
       if (recorder?.state === "recording") { cancelRecording = true; recorder.stop(); }
       closeModal();
+      closeNeeds();
       window.__closePlugins?.();
       closeNotifications();
       closeShortcuts();
@@ -1496,6 +1624,10 @@ function bindChrome() {
     if (e.key.toLowerCase() === "u" && mod && e.shiftKey) {
       e.preventDefault();
       toggleNotifications();
+    }
+    if (e.key.toLowerCase() === "w" && mod && e.shiftKey) {
+      e.preventDefault();
+      toggleNeeds();
     }
     if (e.key === "/" && mod) {
       e.preventDefault();
@@ -1566,6 +1698,640 @@ function pushCouncil(ev) {
     pushNotice(`Council round ${ev.round}: avg ${avg}/10`, "info");
   }
   if (ev.phase === "done") pushNotice(`Council finished — ${ev.passed ? "target reached" : "stopped"}`, ev.passed ? "info" : "warn");
+}
+
+
+// ── Needs-you canvas (Item A) ─────────────────────────────────────────
+
+async function loadNeeds() {
+  try {
+    const n = await api("/api/needs");
+    if (n && typeof n === "object") {
+      S.needs = n;
+      renderNeedsBadge();
+      if (S.needsOpen) renderNeeds();
+    }
+  } catch {}
+}
+
+function renderNeedsBadge() {
+  const badge = $("#needs-badge");
+  const n = Number(S.needs?.badge ?? S.needs?.count ?? 0) || 0;
+  if (!badge) return;
+  badge.hidden = n <= 0;
+  badge.textContent = n > 99 ? "99+" : String(n);
+  const sub = $("#needs-sub");
+  if (sub) {
+    const b = S.needs?.blocked?.length || 0;
+    const w = S.needs?.working?.length || 0;
+    const u = S.needs?.unread?.length || 0;
+    const bits = [];
+    if (b) bits.push(`${b} blocked`);
+    if (w) bits.push(`${w} working`);
+    if (u) bits.push(`${u} unread`);
+    sub.textContent = bits.length ? bits.join(" · ") : "Nothing waiting";
+  }
+}
+
+function openNeeds() {
+  const scrim = $("#needs-scrim");
+  if (!scrim) return;
+  scrim.hidden = false;
+  S.needsOpen = true;
+  renderNeedsBadge();
+  renderNeeds();
+  loadNeeds();
+}
+function closeNeeds() {
+  const scrim = $("#needs-scrim");
+  if (scrim) scrim.hidden = true;
+  S.needsOpen = false;
+}
+function toggleNeeds() {
+  if (S.needsOpen) closeNeeds(); else openNeeds();
+}
+
+function handleDeliveryEvent(ev) {
+  const rec = ev?.delivery;
+  if (!rec) return;
+  if (["accepted", "replied", "failed"].includes(rec.state)) removePendingDelivery(rec.id);
+  if (rec.state === "failed") {
+    const b = S.bots.find((x) => x.id === rec.botId);
+    notify({ title: "Send failed", text: `${b?.name || rec.botId}: ${rec.error || "delivery failed"}`, botId: rec.botId, level: "error" });
+  }
+  loadNeeds();
+}
+
+function botName(botId) {
+  return S.bots.find((b) => b.id === botId)?.name || botId || "Bot";
+}
+
+function needsCardEl({ cls = "", tag = "", tagCls = "", who = "", when = "", text = "", meta = "", clickable = false, onClick = null }) {
+  const card = el("div", `needs-card ${cls}${clickable ? " clickable" : ""}`);
+  const top = el("div", "needs-card-top");
+  if (who) top.appendChild(el("span", "needs-who", who));
+  if (tag) top.appendChild(el("span", `needs-tag ${tagCls}`, tag));
+  if (when) top.appendChild(el("span", "needs-when", relTime(when) || when));
+  card.appendChild(top);
+  if (text) card.appendChild(el("div", "needs-text clamp", text));
+  if (meta) card.appendChild(el("div", "needs-meta", meta));
+  if (clickable && onClick) card.onclick = onClick;
+  return card;
+}
+
+function needsSection(body, title, items, renderer, count = items.length) {
+  if (!items.length) return;
+  const sec = el("section", "needs-section");
+  const head = el("div", "needs-section-title");
+  head.append(el("span", "", title), el("span", "n", String(count)));
+  sec.appendChild(head);
+  const list = el("div", "needs-list");
+  for (const item of items) list.appendChild(renderer(item));
+  sec.appendChild(list);
+  body.appendChild(sec);
+}
+
+function renderNeeds() {
+  const body = $("#needs-body");
+  if (!body) return;
+  renderNeedsBadge();
+  body.innerHTML = "";
+  const n = S.needs || { blocked: [], working: [], unread: [], rooms: [], artifacts: [] };
+
+  // 1. Blocked / failed / waiting for approval — always first.
+  const blocked = [...(n.blocked || [])].sort((a, b) => {
+    const order = { approval: 0, "delivery-failed": 1, "routine-failed": 2 };
+    return (order[a.kind] ?? 9) - (order[b.kind] ?? 9);
+  });
+  if (blocked.length) {
+    const sec = el("section", "needs-section");
+    const head = el("div", "needs-section-title");
+    head.append(el("span", "", "Blocked & waiting"), el("span", "n", String(blocked.length)));
+    sec.appendChild(head);
+    const list = el("div", "needs-list");
+    for (const item of blocked) {
+      let card;
+      if (item.kind === "approval") {
+        card = needsCardEl({
+          cls: "blocked approval", tag: "approval", tagCls: "warn", who: botName(item.botId), when: item.at || item.createdAt,
+          text: item.title || item.tool || "A bot wants permission",
+          meta: [item.tool ? `tool: ${item.tool}` : "", item.detail || ""].filter(Boolean).join(" · "),
+        });
+        const actions = el("div", "needs-actions");
+        const allow = el("button", "needs-btn primary", "Allow");
+        allow.onclick = async (e) => { e.stopPropagation(); await decideApproval(item.id, "allow"); };
+        const deny = el("button", "needs-btn danger", "Deny");
+        deny.onclick = async (e) => { e.stopPropagation(); await decideApproval(item.id, "deny"); };
+        actions.append(allow, deny);
+        card.appendChild(actions);
+      } else if (item.kind === "delivery-failed") {
+        card = needsCardEl({
+          cls: "blocked", tag: "send failed", tagCls: "err", who: botName(item.botId), when: item.failedAt || item.updatedAt || item.createdAt,
+          text: item.text || "", meta: item.error || "Delivery failed",
+        });
+        const actions = el("div", "needs-actions");
+        const retry = el("button", "needs-btn primary", "Retry");
+        retry.onclick = async (e) => {
+          e.stopPropagation();
+          retry.disabled = true;
+          try {
+            await api(`/api/deliveries/${encodeURIComponent(item.deliveryId || item.id)}/retry`, { method: "POST", body: { botId: item.botId } });
+            toast("Retrying — same delivery id");
+            loadNeeds();
+          } catch (err) { retry.disabled = false; toast(String(err?.message || err), "err"); }
+        };
+        const dismiss = el("button", "needs-btn", "Dismiss");
+        dismiss.onclick = async (e) => {
+          e.stopPropagation();
+          try {
+            await api(`/api/deliveries/${encodeURIComponent(item.deliveryId || item.id)}/dismiss`, { method: "POST", body: { botId: item.botId } });
+            loadNeeds();
+          } catch (err) { toast(String(err?.message || err), "err"); }
+        };
+        actions.append(retry, dismiss);
+        card.appendChild(actions);
+      } else {
+        card = needsCardEl({
+          cls: "blocked", tag: item.kind === "routine-failed" ? "routine failed" : "blocked", tagCls: "err",
+          who: botName(item.botId), when: item.at || item.createdAt || item.lastRunAt,
+          text: item.name || item.title || "Routine failed",
+          meta: item.summary || item.error || item.lastResult || "",
+        });
+        const actions = el("div", "needs-actions");
+        const open = el("button", "needs-btn", "Open chat");
+        open.onclick = (e) => {
+          e.stopPropagation();
+          closeNeeds();
+          selectBot(item.botId, { conversationId: item.conversationId || undefined });
+        };
+        actions.appendChild(open);
+        card.appendChild(actions);
+      }
+      list.appendChild(card);
+    }
+    sec.appendChild(list);
+    body.appendChild(sec);
+  }
+
+  // 2. Working now (live queue / busy bots).
+  needsSection(body, "Working now", n.working || [], (item) => {
+    const card = needsCardEl({
+      cls: "working", tag: "working", tagCls: "info", who: botName(item.botId), when: item.startedAt || item.since,
+      text: item.activity || item.text || "Working…",
+      meta: [item.botId, item.queueDepth ? `${item.queueDepth} queued` : ""].filter(Boolean).join(" · "),
+    });
+    const actions = el("div", "needs-actions");
+    const stop = el("button", "needs-btn danger", "Stop");
+    stop.onclick = async (e) => {
+      e.stopPropagation();
+      stop.disabled = true;
+      try {
+        await api("/api/stop", { method: "POST", body: { botId: item.botId } });
+        toast(`Stopped ${botName(item.botId)}`);
+        loadNeeds();
+      } catch (err) { stop.disabled = false; toast(String(err?.message || err), "err"); }
+    };
+    actions.appendChild(stop);
+    card.appendChild(actions);
+    return card;
+  });
+
+  // 3. Unread assistant replies.
+  needsSection(body, "Unread replies", n.unread || [], (item) => {
+    const card = needsCardEl({
+      cls: "unread", tag: "unread", tagCls: "info", who: botName(item.botId), when: item.at,
+      text: item.text || item.preview || "(reply)",
+      meta: item.conversationId ? `conversation ${item.conversationId}` : "",
+      clickable: true,
+      onClick: async () => {
+        const conv = item.conversationId || S.conversation;
+        closeNeeds();
+        try { await api("/api/needs/read", { method: "POST", body: { botId: item.botId, conversationId: conv, upTo: item.messageId || item.id } }); } catch {}
+        selectBot(item.botId, { conversationId: conv, scrollMessageId: item.messageId || item.id });
+        setTimeout(loadNeeds, 400);
+      },
+    });
+    return card;
+  });
+
+  // 4. Rooms: group chats / goal threads with bot statuses.
+  if ((n.rooms || []).length) {
+    const sec = el("section", "needs-section");
+    const head = el("div", "needs-section-title");
+    head.append(el("span", "", "Rooms"), el("span", "n", String(n.rooms.length)));
+    sec.appendChild(head);
+    const list = el("div", "needs-list");
+    for (const room of n.rooms) {
+      const box = el("div", "needs-room");
+      const title = el("b", "", room.name || "Group");
+      box.appendChild(title);
+      if (room.goal) box.appendChild(el("div", "needs-room-goal", room.goal));
+      const tasks = room.tasks || room.bots || [];
+      for (const t of tasks) {
+        const row = el("div", "needs-task");
+        row.append(el("span", "", botName(t.botId || t.id || t)), el("span", "", t.status || t.state || ""));
+        box.appendChild(row);
+      }
+      if (room.lastText || room.lastReply) box.appendChild(el("div", "needs-meta", room.lastText || room.lastReply));
+      list.appendChild(box);
+    }
+    sec.appendChild(list);
+    body.appendChild(sec);
+  }
+
+  // 5. Artifacts gallery across chats.
+  if ((n.artifacts || []).length) {
+    const sec = el("section", "needs-section");
+    const head = el("div", "needs-section-title");
+    head.append(el("span", "", "Artifacts"), el("span", "n", String(n.artifacts.length)));
+    sec.appendChild(head);
+    const grid = el("div", "needs-artifacts");
+    for (const a of n.artifacts) {
+      const btn = el("button", "needs-artifact");
+      btn.type = "button";
+      btn.append(el("b", "", a.name || a.relPath || "file"), el("span", "", `${botName(a.botId)} · ${a.size ? `${Math.max(1, Math.round(a.size / 1024))} KB` : ""}`));
+      btn.onclick = () => openArtifactModal(a);
+      grid.appendChild(btn);
+    }
+    sec.appendChild(grid);
+    body.appendChild(sec);
+  }
+
+  if (!body.children.length) {
+    body.appendChild(el("div", "needs-empty", "Nothing needs you. Failed sends, live work, unread replies and room work show up here."));
+  }
+}
+
+async function decideApproval(id, decision) {
+  try {
+    await api(`/api/approvals/${encodeURIComponent(id)}`, { method: "POST", body: { decision } });
+    toast(decision === "allow" ? "Approved" : "Denied");
+  } catch (err) { toast(String(err?.message || err), "err"); }
+  loadNeeds();
+}
+
+function openArtifactModal(a) {
+  const url = a.url || `/api/artifacts/open?botId=${encodeURIComponent(a.botId)}&relPath=${encodeURIComponent(a.relPath)}`;
+  const ext = String(a.relPath || a.name || "").toLowerCase().split(".").pop();
+  const isImg = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(ext);
+  const isText = ["txt", "md", "json", "csv", "log", "js", "mjs", "html", "css", "py", "sh", "yml", "yaml"].includes(ext);
+  openModal({
+    title: a.name || a.relPath || "Artifact",
+    body: (root) => {
+      const meta = el("div", "muted", `${botName(a.botId)} · ${a.relPath}${a.size ? ` · ${Math.round(a.size / 1024)} KB` : ""}`);
+      meta.style.cssText = "font-size:12px;margin-bottom:10px";
+      root.appendChild(meta);
+      const urlLine = el("div", "mobile-url", url);
+      urlLine.style.marginBottom = "10px";
+      root.appendChild(urlLine);
+      if (isImg) {
+        const img = document.createElement("img");
+        img.src = url; img.alt = a.name || "artifact";
+        img.style.cssText = "max-width:100%;border-radius:10px;border:1px solid var(--line);display:block";
+        root.appendChild(img);
+      } else if (isText) {
+        const pre = el("pre", "", "Loading…");
+        pre.style.cssText = "max-height:46vh;overflow:auto;background:var(--bg-1);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap";
+        root.appendChild(pre);
+        fetch(url).then((r) => r.text()).then((t) => { pre.textContent = t.slice(0, 20000); }).catch(() => { pre.textContent = "Could not load preview."; });
+      } else {
+        root.appendChild(el("div", "needs-empty", "Binary file — use Reveal in Files to open it from the workspace folder."));
+      }
+    },
+    actions: [
+      { label: "Reveal in Files", onClick: () => { closeModal(); revealArtifact(a); } },
+    ],
+  });
+}
+
+async function revealArtifact(a) {
+  await selectBot(a.botId);
+  switchPanel("files");
+  const rel = String(a.relPath || "");
+  const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : ".";
+  loadFiles(dir || ".");
+}
+
+// ── Routines dialog (Item D) ───────────────────────────────────────────
+async function openRoutineDialog(existing = null) {
+  const r = existing || {};
+  const mode = r.schedule?.type === "every" ? "every" : "cron";
+  const draft = {
+    botId: r.botId || S.active || S.bots[0]?.id || "",
+    name: r.name || "",
+    scheduleType: mode,
+    cron: r.schedule?.type === "cron" ? r.schedule.expr : "*/15 * * * *",
+    everyMinutes: r.schedule?.type === "every" ? r.schedule.minutes : 15,
+    prompt: r.prompt || "",
+    enabled: r.enabled !== false,
+    overlap: r.overlap || "skip",
+    missed: r.missed || "run_once",
+    maxRuntimeSec: r.maxRuntimeSec || 300,
+  };
+  let history = [];
+  if (r.id) {
+    try { history = (await api(`/api/routines/${encodeURIComponent(r.id)}`)).history || []; } catch {}
+  }
+  openModal({
+    title: r.id ? "Edit routine" : "Create routine",
+    body: (root) => {
+      const form = el("div", "routine-form");
+      const botSel = document.createElement("select");
+      for (const b of S.bots) { const o = document.createElement("option"); o.value = b.id; o.textContent = b.name || b.id; botSel.appendChild(o); }
+      botSel.value = draft.botId;
+      botSel.onchange = () => { draft.botId = botSel.value; };
+      const botLabel = el("label"); botLabel.append("Bot", botSel); form.appendChild(botLabel);
+
+      const nameIn = document.createElement("input");
+      nameIn.type = "text"; nameIn.placeholder = "Morning summary"; nameIn.value = draft.name;
+      nameIn.oninput = () => { draft.name = nameIn.value; };
+      const nameLabel = el("label"); nameLabel.append("Name", nameIn); form.appendChild(nameLabel);
+
+      const row = el("div", "rf-row");
+      const typeSel = document.createElement("select");
+      for (const [v, t] of [["cron", "Cron (5 fields, local time)"], ["every", "Every N minutes"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; typeSel.appendChild(o); }
+      typeSel.value = draft.scheduleType;
+      const typeLabel = el("label"); typeLabel.append("Schedule type", typeSel);
+      const scheduleWrap = el("div"); scheduleWrap.style.display = "flex"; scheduleWrap.style.flexDirection = "column"; scheduleWrap.style.gap = "5px";
+      const schedLabel = el("label");
+      const cronIn = document.createElement("input");
+      cronIn.type = "text"; cronIn.placeholder = "*/15 * * * *"; cronIn.value = draft.cron;
+      cronIn.oninput = () => { draft.cron = cronIn.value; };
+      const everyIn = document.createElement("input");
+      everyIn.type = "number"; everyIn.min = "1"; everyIn.value = String(draft.everyMinutes);
+      everyIn.oninput = () => { draft.everyMinutes = Number(everyIn.value) || 1; };
+      const hint = el("span", "rf-hint");
+      const paintSched = () => {
+        scheduleWrap.innerHTML = "";
+        if (draft.scheduleType === "cron") {
+          scheduleWrap.append(el("span", "", "Expression"), cronIn, hint);
+          hint.textContent = "minute hour day month weekday — e.g. 0 9 * * 1-5 (weekdays 09:00)";
+        } else {
+          scheduleWrap.append(el("span", "", "Minutes"), everyIn, hint);
+          hint.textContent = "Minimum once per minute.";
+        }
+      };
+      typeSel.onchange = () => { draft.scheduleType = typeSel.value; paintSched(); };
+      schedLabel.append("Schedule", scheduleWrap);
+      paintSched();
+      row.append(typeLabel, schedLabel);
+      form.appendChild(row);
+
+      const promptArea = document.createElement("textarea");
+      promptArea.placeholder = "Prompt the bot runs in its chat…"; promptArea.value = draft.prompt;
+      promptArea.oninput = () => { draft.prompt = promptArea.value; };
+      const promptLabel = el("label"); promptLabel.append("Prompt", promptArea); form.appendChild(promptLabel);
+
+      const row2 = el("div", "rf-row");
+      const overlapSel = document.createElement("select");
+      for (const [v, t] of [["skip", "Skip if still running"], ["queue", "Queue behind current run"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; overlapSel.appendChild(o); }
+      overlapSel.value = draft.overlap; overlapSel.onchange = () => { draft.overlap = overlapSel.value; };
+      const overlapLabel = el("label"); overlapLabel.append("Overlap policy", overlapSel);
+      const missedSel = document.createElement("select");
+      for (const [v, t] of [["run_once", "Run once on wake"], ["skip", "Skip missed runs"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; missedSel.appendChild(o); }
+      missedSel.value = draft.missed; missedSel.onchange = () => { draft.missed = missedSel.value; };
+      const missedLabel = el("label"); missedLabel.append("Missed runs", missedSel);
+      row2.append(overlapLabel, missedLabel);
+      form.appendChild(row2);
+
+      const row3 = el("div", "rf-row");
+      const maxIn = document.createElement("input");
+      maxIn.type = "number"; maxIn.min = "5"; maxIn.value = String(draft.maxRuntimeSec);
+      maxIn.oninput = () => { draft.maxRuntimeSec = Number(maxIn.value) || 300; };
+      const maxLabel = el("label"); maxLabel.append("Max runtime (seconds)", maxIn);
+      const checkLabel = document.createElement("label"); checkLabel.className = "rf-check";
+      const enabledIn = document.createElement("input");
+      enabledIn.type = "checkbox"; enabledIn.checked = draft.enabled;
+      enabledIn.onchange = () => { draft.enabled = enabledIn.checked; };
+      checkLabel.append(enabledIn, "Enabled");
+      row3.append(maxLabel, checkLabel);
+      form.appendChild(row3);
+      root.appendChild(form);
+
+      if (r.id) {
+        const meta = el("div", "needs-meta");
+        meta.style.marginTop = "12px";
+        meta.textContent = `Last run: ${r.lastRunAt ? new Date(r.lastRunAt).toLocaleString() : "never"} · ${r.lastStatus || "—"}${r.lastResult ? ` · ${r.lastResult}` : ""}`;
+        root.appendChild(meta);
+        if (history.length) {
+          const hist = el("div", "routine-history");
+          for (const h of history.slice(-5).reverse()) {
+            const line = el("div", "", `${new Date(h.at || h.startedAt || Date.now()).toLocaleString()} · ${h.event || h.status || ""} ${h.status && h.event !== h.status ? h.status : ""}${h.summary ? ` · ${h.summary}` : ""}`);
+            hist.appendChild(line);
+          }
+          root.appendChild(hist);
+        }
+      }
+    },
+    actions: [
+      ...(r.id ? [
+        {
+          label: "Run now", ghost: true, onClick: async () => {
+            try { await api(`/api/routines/${encodeURIComponent(r.id)}/run`, { method: "POST", body: {} }); toast("Routine started"); }
+            catch (e) { toast(String(e?.message || e), "err"); }
+            return false;
+          },
+        },
+        {
+          label: "Delete", danger: true, onClick: async () => {
+            try { await api(`/api/routines/${encodeURIComponent(r.id)}`, { method: "DELETE" }); toast("Routine deleted"); loadCronRoutines(); loadNeeds(); return true; }
+            catch (e) { toast(String(e?.message || e), "err"); return false; }
+          },
+        },
+      ] : []),
+      {
+        label: r.id ? "Save" : "Create routine", primary: true, onClick: async () => {
+          if (!draft.botId) { toast("Pick a bot.", "err"); return false; }
+          if (!draft.name.trim()) { toast("Name is required.", "err"); return false; }
+          if (!draft.prompt.trim()) { toast("Prompt is required.", "err"); return false; }
+          const payload = {
+            botId: draft.botId, name: draft.name.trim(), prompt: draft.prompt.trim(), enabled: draft.enabled,
+            schedule: draft.scheduleType === "every" ? { type: "every", minutes: Number(draft.everyMinutes) || 1 } : { type: "cron", expr: draft.cron.trim() },
+            overlap: draft.overlap, missed: draft.missed, maxRuntimeSec: Number(draft.maxRuntimeSec) || 300,
+          };
+          try {
+            if (r.id) await api(`/api/routines/${encodeURIComponent(r.id)}`, { method: "PATCH", body: payload });
+            else await api("/api/routines", { method: "POST", body: payload });
+            toast(r.id ? "Routine saved" : "Routine created");
+            loadCronRoutines(); loadNeeds();
+            return true;
+          } catch (e) { toast(String(e?.message || e), "err"); return false; }
+        },
+      },
+    ],
+  });
+}
+
+// ── Vault settings pane (Item C) ───────────────────────────────────────
+async function renderVaultPane(r) {
+  r.innerHTML = `<div class="set-title">Vault</div><div class="set-card set-pad"><b>Encrypted secrets</b><p>Loading vault…</p></div>`;
+  let status;
+  try { status = await api("/api/vault"); }
+  catch (e) { r.innerHTML = `<div class="set-title">Vault</div><div class="set-card set-pad"><b>Vault unavailable</b><p>${escapeHtml(String(e?.message || e))}</p></div>`; return; }
+  const secrets = status.secrets || [];
+  const bots = S.bots || [];
+  const fmt = (ts) => (ts ? new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "never");
+  const allowedFor = (name) => {
+    const names = bots.filter((b) => {
+      const list = Array.isArray(b.vault) ? b.vault : Array.isArray(b.secrets) ? b.secrets : [];
+      return list.includes("*") || list.includes(name);
+    }).map((b) => b.name || b.id);
+    return names.length ? names.join(", ") : "not allowed for any bot";
+  };
+  let h = `<div class="set-title">Vault</div>`;
+  if (status.keySource === "file" || status.warning) {
+    h += `<div class="set-card set-pad vault-warning"><b>Master key is a local file</b><p>${escapeHtml(status.warning || "Master key stored in data/vault/key (mode 0600). Install libsecret / secret-tool or age for OS-backed protection.")}</p></div>`;
+  } else {
+    h += `<div class="set-card set-pad"><b>Master key</b><p>Backed by ${escapeHtml(status.keySource || "system keychain")}. Values are encrypted with AES-256-GCM and never shown again after saving.</p></div>`;
+  }
+  h += `<div class="set-sec">Add or replace a secret</div>
+    <div class="set-card vault-form">
+      <input name="name" type="text" placeholder="OPENAI_API_KEY" autocomplete="off" spellcheck="false" aria-label="Secret name" />
+      <input name="value" type="password" placeholder="Value (write-only)" autocomplete="new-password" aria-label="Secret value" />
+      <button class="set-btn" data-vault-add>Save</button>
+    </div>`;
+  h += `<div class="set-sec">Secrets (${secrets.length}) — names only</div><div class="set-card" id="vault-secret-list">`;
+  if (!secrets.length) h += `<div class="set-pad"><p>No secrets stored yet.</p></div>`;
+  for (const s of secrets) {
+    h += `<div class="vault-row" data-name="${escapeHtml(s.name)}">
+      <div class="v-main"><div class="v-name">${escapeHtml(s.name)}</div>
+        <div class="v-meta">updated ${fmt(s.updatedAt)} · last used ${fmt(s.lastUsedAt)} · allowlist: ${escapeHtml(allowedFor(s.name))}</div></div>
+      <button class="set-btn set-danger" data-vault-del="${escapeHtml(s.name)}">Delete</button>
+    </div>`;
+  }
+  h += `</div>`;
+  h += `<div class="set-sec">Per-bot allowlist</div><div class="set-card" id="vault-allowlist">`;
+  if (!bots.length) h += `<div class="set-pad"><p>No bots yet.</p></div>`;
+  for (const b of bots) {
+    const list = Array.isArray(b.vault) ? b.vault : Array.isArray(b.secrets) ? b.secrets : [];
+    h += `<div class="vault-row" data-bot="${escapeHtml(b.id)}">
+      <div class="v-main"><div class="v-name" style="font-family:inherit">${escapeHtml(b.name || b.id)}</div>
+        <div class="v-meta">Secret names this bot may use via vault_use, comma separated, or * for all.</div></div>
+      <input class="mobile-input vault-allow-input" style="width:220px" type="text" value="${escapeHtml(list.join(", "))}" placeholder="e.g. GROQ_API_KEY" aria-label="Allowlist for ${escapeHtml(b.name || b.id)}" />
+      <button class="set-btn" data-allow-save="${escapeHtml(b.id)}">Save</button>
+    </div>`;
+  }
+  h += `</div><div class="set-tail"></div>`;
+  r.innerHTML = h;
+
+  const nameIn = r.querySelector('.vault-form input[name="name"]');
+  const valIn = r.querySelector('.vault-form input[name="value"]');
+  r.querySelector("[data-vault-add]").onclick = async () => {
+    const name = nameIn.value.trim().toUpperCase();
+    const value = valIn.value;
+    if (!name || !value) { toast("Enter a name and a value.", "err"); return; }
+    try {
+      await api("/api/vault", { method: "POST", body: { name, value } });
+      nameIn.value = ""; valIn.value = "";
+      toast(`Saved ${name}`);
+      renderVaultPane(r);
+    } catch (e) { valIn.value = ""; toast(String(e?.message || e), "err"); }
+  };
+  r.querySelectorAll("[data-vault-del]").forEach((btn) => {
+    btn.onclick = async () => {
+      const name = btn.dataset.vaultDel;
+      try {
+        await api(`/api/vault/${encodeURIComponent(name)}`, { method: "DELETE" });
+        toast(`Deleted ${name}`);
+        renderVaultPane(r);
+      } catch (e) { toast(String(e?.message || e), "err"); }
+    };
+  });
+  r.querySelectorAll("[data-allow-save]").forEach((btn) => {
+    btn.onclick = async () => {
+      const botId = btn.dataset.allowSave;
+      const input = r.querySelector(`.vault-row[data-bot="${CSS.escape(botId)}"] .vault-allow-input`);
+      const raw = (input?.value || "").trim();
+      const vault = raw ? raw.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) : [];
+      try {
+        const { bot } = await api(`/api/bots/${encodeURIComponent(botId)}`, { method: "PATCH", body: { vault } });
+        const idx = S.bots.findIndex((b) => b.id === botId);
+        if (idx >= 0 && bot) S.bots[idx] = { ...S.bots[idx], ...bot };
+        toast("Allowlist saved");
+        renderVaultPane(r);
+      } catch (e) { toast(String(e?.message || e), "err"); }
+    };
+  });
+}
+
+// ── Mobile access settings pane (Item E) ───────────────────────────────
+async function renderMobilePane(r) {
+  r.innerHTML = `<div class="set-title">Mobile access</div><div class="set-card set-pad"><b>Phone access</b><p>Checking tailnet listener…</p></div>`;
+  let st;
+  try { st = await api("/api/mobile"); }
+  catch (e) { r.innerHTML = `<div class="set-title">Mobile access</div><div class="set-card set-pad"><b>Unavailable</b><p>${escapeHtml(String(e?.message || e))}</p></div>`; return; }
+  const ip = st.tailscaleIp || "100.x.y.z";
+  const port = location.port || "7787";
+  const base = st.urls?.[0] || `http://${ip}:${port}/m/`;
+  let h = `<div class="set-title">Mobile access</div>`;
+  h += `<div class="set-card set-pad">
+      <div class="set-trow"><div><b>Phone access (Tailscale only)</b>
+        <p>Off by default. Binds a second listener on your tailnet IP only — never the public internet. Token required on every request.</p></div>
+        <button class="set-switch ${st.enabled ? "on" : ""}" id="mobile-toggle" aria-label="Enable phone access"><span></span></button></div>
+      <div class="v-meta" style="padding-top:8px">Status: ${st.enabled ? (st.listening ? "listening on the tailnet" : "enabled (tailnet interface not bound)") : "off"} · Tailscale IP ${escapeHtml(ip)}</div>
+    </div>`;
+  if (st.enabled) {
+    h += `<div class="set-sec">Pair a phone</div><div class="set-card set-pad">
+      <div class="set-trow"><div><b>One-time pairing code</b><p>Open the link on your phone (same tailnet) or scan the QR. Codes are single-use and expire in 5 minutes.</p></div>
+      <button class="set-btn" id="mobile-pair">Pair new device</button></div>
+      <div id="mobile-pair-out"></div>
+      <div class="mobile-url">${escapeHtml(base)}</div>
+      <p style="margin-top:8px;font-size:11.5px;color:var(--muted)">SSH fallback: <code>ssh -L ${port}:127.0.0.1:${port} jett@${escapeHtml(ip)}</code> then open <code>http://127.0.0.1:${port}/m/</code> (loopback is trusted on the desktop; set a session token or tunnel the tailnet URL).</p>
+    </div>`;
+    h += `<div class="set-sec">Sessions (${(st.sessions || []).length})</div><div class="set-card" id="mobile-sessions">`;
+    if (!(st.sessions || []).length) h += `<div class="set-pad"><p>No paired devices yet.</p></div>`;
+    for (const s of st.sessions || []) {
+      h += `<div class="mobile-row"><div class="v-main"><div class="v-name" style="font-family:inherit">${escapeHtml(s.label || "Device")}</div>
+        <div class="v-meta">paired ${new Date(s.createdAt || Date.now()).toLocaleString()} · last used ${s.lastUsedAt ? new Date(s.lastUsedAt).toLocaleString() : "never"}</div></div>
+        <button class="set-btn set-danger" data-revoke="${escapeHtml(s.id)}">Revoke</button></div>`;
+    }
+    h += `</div>`;
+    if ((st.sessions || []).length) h += `<div style="padding:10px 0"><button class="set-btn set-danger" id="mobile-revoke-all">Revoke all devices</button></div>`;
+  }
+  h += `<div class="set-tail"></div>`;
+  r.innerHTML = h;
+  const toggle = r.querySelector("#mobile-toggle");
+  if (toggle) toggle.onclick = async () => {
+    const next = !toggle.classList.contains("on");
+    toggle.classList.toggle("on", next);
+    try {
+      await api("/api/mobile/enable", { method: "POST", body: { enabled: next } });
+      toast(next ? "Phone access enabled on tailnet" : "Phone access disabled");
+      renderMobilePane(r);
+    } catch (e) { toggle.classList.toggle("on", !next); toast(String(e?.message || e), "err"); }
+  };
+  const pairBtn = r.querySelector("#mobile-pair");
+  if (pairBtn) pairBtn.onclick = async () => {
+    pairBtn.disabled = true;
+    try {
+      const out = await api("/api/mobile/pair", { method: "POST", body: { baseUrl: `http://${ip}:${port}` } });
+      const box = r.querySelector("#mobile-pair-out");
+      box.innerHTML = "";
+      if (out.qrSvg) {
+        const qr = el("div", "mobile-qr");
+        qr.innerHTML = out.qrSvg;
+        box.appendChild(qr);
+      }
+      const code = el("div", "mobile-url", `Code: ${escapeHtml(out.code || "")} — open ${escapeHtml(out.url || "")}`);
+      box.appendChild(code);
+      const copy = el("button", "set-btn", "Copy link");
+      copy.style.marginTop = "8px";
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(out.url || ""); toast("Pairing link copied"); } catch { toast("Copy failed — select the link above", "err"); } };
+      box.appendChild(copy);
+    } catch (e) { toast(String(e?.message || e), "err"); }
+    pairBtn.disabled = false;
+  };
+  r.querySelectorAll("[data-revoke]").forEach((btn) => {
+    btn.onclick = async () => {
+      try { await api("/api/mobile/revoke", { method: "POST", body: { id: btn.dataset.revoke } }); toast("Device revoked"); renderMobilePane(r); }
+      catch (e) { toast(String(e?.message || e), "err"); }
+    };
+  });
+  const revokeAll = r.querySelector("#mobile-revoke-all");
+  if (revokeAll) revokeAll.onclick = async () => {
+    try { await api("/api/mobile/revoke", { method: "POST", body: { all: true } }); toast("All devices revoked"); renderMobilePane(r); }
+    catch (e) { toast(String(e?.message || e), "err"); }
+  };
 }
 
 // ── modals (shared) ───────────────────────────────────────────────────
@@ -2244,11 +3010,12 @@ function openSettings(initialTab = "Computer") {
     usage: ic('<path d="M4.2 19.5V14.5M9.4 19.5V8.6M14.6 19.5V11.2M19.8 19.5V4.5"/>'),
     updates: ic('<path d="M12 13v8M9 17l3 3 3-3"/><path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24"/>'),
     voice: ic('<rect x="5" y="2" width="6" height="12" rx="3"/><path d="M3 9a5 5 0 0 0 10 0M8 14v3m-3 0h6"/>'),
+    mobile: ic('<rect x="7" y="2" width="10" height="20" rx="2.2"/><path d="M11 18.4h2"/>'),
   };
   const navItems = [
     ["General", "general"], ["Texting", "texting"], ["Connected apps", "apps"],
     ["Computer", "computer"], ["Voice", "voice"], ["Permissions", "permissions"], ["Vault", "vault"],
-    ["Usage & billing", "usage"], ["Updates", "updates"],
+    ["Mobile access", "mobile"], ["Usage & billing", "usage"], ["Updates", "updates"],
   ];
   const card = (inner, cls = "") => `<div class="set-card ${cls}">${inner}</div>`;
   const pulse = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.8M13.2 2.2v2.9h-2.9"/></svg>';
@@ -2374,9 +3141,8 @@ function openSettings(initialTab = "Computer") {
         };
       });
     },
-    Vault: (r) => {
-      r.innerHTML = `<div class="set-title">Vault</div>` + card(`<div class="set-pad"><b>Secrets</b><p>Keys stay in env files and are never shown in chat or logs.</p></div>`);
-    },
+    Vault: (r) => { renderVaultPane(r); },
+    "Mobile access": (r) => { renderMobilePane(r); },
     "Usage & billing": (r) => {
       r.innerHTML = `<div class="set-title">Usage &amp; billing</div>` + card(`<div class="set-pad"><b>Free lanes</b><p>Local lanes and free providers are used first; no paid keys are configured here.</p></div>`);
     },

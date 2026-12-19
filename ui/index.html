@@ -30,6 +30,11 @@
     <div class="side-title" id="side-title"></div>
     <div class="side-search-wrap"><input id="bot-search" type="text" placeholder="Search bots" autocomplete="off" /></div>
     <div id="bot-list" class="bot-list"></div>
+    <button class="side-needs" id="side-needs" type="button" title="Needs you (Ctrl/Cmd+Shift+W)">
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 14 12.4H2z"/><path d="M8 6.4v2.7M8 10.9v.2"/></svg>
+      <span class="side-needs-label">Needs you</span>
+      <span class="side-needs-badge" id="needs-badge" hidden>0</span>
+    </button>
     <div class="side-foot">
       <button class="foot-label" id="foot-label">Workspace
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" width="13" height="13" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M6.2 4H12v5.8"/></svg>
@@ -43,6 +48,8 @@
         </button>
       </div>
       <div class="foot-pop" id="foot-pop" hidden>
+        <button class="side-link" data-open="needs">Needs you</button>
+        <button class="side-link" data-open="routines">Routines</button>
         <button class="side-link" data-open="plugins">Plugins</button>
         <button class="side-link" data-open="settings">Settings</button>
         <button class="side-link" data-open="groups">Groups</button>
@@ -274,6 +281,18 @@
 
 <!-- ── modals ─────────────────────────────────────────────────── -->
 <div id="modal-root"></div>
+<div id="needs-scrim" class="needs-scrim" hidden>
+  <aside id="needs-drawer" class="needs-drawer" role="dialog" aria-label="Needs you">
+    <header class="needs-head">
+      <div><b>Needs you</b><span class="muted" id="needs-sub">Nothing waiting</span></div>
+      <div class="needs-head-actions">
+        <button type="button" class="needs-refresh" id="needs-refresh" title="Refresh">↻</button>
+        <button type="button" class="needs-close" id="needs-close" aria-label="Close Needs you">×</button>
+      </div>
+    </header>
+    <div class="needs-body" id="needs-body"></div>
+  </aside>
+</div>
 
 <template id="tpl-bot-row">
   <div class="bot-row">
