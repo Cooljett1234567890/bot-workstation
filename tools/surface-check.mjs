@@ -167,7 +167,7 @@ async function typeText(text) {
   await openSideLink("settings");
   await waitFor('!!document.querySelector(".set-modal .set-nav button")');
   const st = await evalJs(`(()=>({nav:document.querySelectorAll(".set-nav button").length,title:document.querySelector(".set-title")?.textContent||"",cards:document.querySelectorAll(".set-card").length}))()`);
-  check("ST- settings opens with 9 nav items", st.nav === 9 && st.title === "Computer" && st.cards >= 2, JSON.stringify(st));
+  check("ST- settings opens with 10 nav items", st.nav === 10 && st.title === "Computer" && st.cards >= 2, JSON.stringify(st));
   await click('.set-nav button[data-label="General"]');
   const stGen = await waitFor('document.querySelector(".set-title")?.textContent === "General"', 2500);
   const stGenCards = await evalJs('document.querySelectorAll(".set-card").length');

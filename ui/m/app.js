@@ -440,7 +440,7 @@ function renderNeeds() {
   }
   if (n.unread.length) {
     sections.push(`<section class="section" aria-label="Unread replies">
-      <div class="section-head"><h2 class="section-title">Unread <span class="section-count ok">${n.unread.length}</span></h2></div>
+      <div class="section-head"><h2 class="section-title">Unread <span class="section-count">${n.unread.length}</span></h2></div>
       <div class="card-list">${n.unread.map(renderUnreadCard).join("")}</div>
     </section>`);
   }
@@ -460,7 +460,7 @@ function renderNeeds() {
   if (n.artifacts.length) {
     sections.push(`<section class="section" aria-label="Artifacts">
       <div class="section-head"><h2 class="section-title">Artifacts <span class="section-count">${n.artifacts.length}</span></h2></div>
-      <div class="card-list">${n.artifacts.map(renderArtifactCard).join("")}</div>
+      <div class="card-list artifact-list">${n.artifacts.map(renderArtifactCard).join("")}</div>
     </section>`);
   }
 
@@ -501,11 +501,12 @@ function renderBlockedCard(b) {
     </div>`;
   }
   const text = esc(b.text || "");
-  const error = esc(b.error || "Delivery failed");
+  const stopped = b.error === "stopped";
+  const error = stopped ? "Stopped before a reply was sent" : esc(b.error || "Delivery failed");
   return `<div class="card blocked">
-    <div class="card-top"><span class="card-title"><span class="kind-tag danger">Failed</span>${name}</span><span class="card-meta">${at}</span></div>
+    <div class="card-top"><span class="card-title"><span class="kind-tag ${stopped ? "warn" : "danger"}">${stopped ? "Stopped" : "Failed"}</span>${name}</span><span class="card-meta">${at}</span></div>
     ${text ? `<div class="card-quote">${text}</div>` : ""}
-    <div class="card-error">${error}</div>
+    <div class="card-error${stopped ? " warn" : ""}">${error}</div>
     <div class="card-actions">
       <button type="button" class="btn btn-primary btn-sm" data-action="retry-delivery" data-id="${id}" data-bot-id="${esc(b.botId || "")}" aria-label="Retry delivery">Retry</button>
       <button type="button" class="btn btn-ghost btn-sm" data-action="dismiss-delivery" data-id="${id}" data-bot-id="${esc(b.botId || "")}" aria-label="Dismiss failed delivery">Dismiss</button>

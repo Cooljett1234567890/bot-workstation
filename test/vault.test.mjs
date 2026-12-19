@@ -151,6 +151,7 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   fs.writeFileSync(path.join(root, "bots", "bot_a", "lane.env"), `TOKENROUTER_API_KEY=${SENTINEL}\n# comment\nOTHER_KEY=other-dummy-2\n`);
   fs.writeFileSync(path.join(root, "bots", "bot_a", "bot.json"), JSON.stringify({ id: "bot_a", name: "A", apiKey: "BOTJSON-SENTINEL-3", vault: ["TOKENROUTER_API_KEY"] }, null, 2));
   fs.writeFileSync(path.join(root, "voice.json"), JSON.stringify({ groqApiKey: "VOICE-SENTINEL-4", voice: "x" }, null, 2));
+  fs.writeFileSync(path.join(root, "mobile.json"), JSON.stringify({ enabled: true, tokens: [{ id: "tok_1", tokenHash: "ab".repeat(32), label: "Phone" }], codes: [] }, null, 2));
   fs.mkdirSync(path.join(home, ".config", "opencode"), { recursive: true });
   fs.mkdirSync(path.join(home, ".hermes"), { recursive: true });
   fs.writeFileSync(path.join(home, ".config", "opencode", "env"), `EXT_API_KEY=EXT-SENTINEL-5\n`);
@@ -172,6 +173,9 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   const voice = JSON.parse(fs.readFileSync(path.join(root, "voice.json"), "utf8"));
   assert.equal(voice.groqApiKey, undefined);
   assert.equal(voice.voice, "x");
+  const mobile = JSON.parse(fs.readFileSync(path.join(root, "mobile.json"), "utf8"));
+  assert.equal(mobile.tokens[0].tokenHash, "ab".repeat(32));
+  assert.equal(v.has("TOKEN_HASH"), false);
   assert.ok(fs.existsSync(path.join(home, ".config", "opencode", "env")));
   assert.ok(fs.existsSync(path.join(home, ".hermes", ".env")));
   assert.equal(v.get("TOKENROUTER_API_KEY"), SENTINEL);

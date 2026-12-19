@@ -1825,9 +1825,11 @@ function renderNeeds() {
         actions.append(allow, deny);
         card.appendChild(actions);
       } else if (item.kind === "delivery-failed") {
+        const stopped = item.error === "stopped";
         card = needsCardEl({
-          cls: "blocked", tag: "send failed", tagCls: "err", who: item.botName || botName(item.botId), when: item.failedAt || item.updatedAt || item.createdAt,
-          text: item.text || "", meta: item.error || "Delivery failed",
+          cls: "blocked", tag: stopped ? "stopped" : "send failed", tagCls: stopped ? "warn" : "err",
+          who: item.botName || botName(item.botId), when: item.failedAt || item.at || item.updatedAt || item.createdAt,
+          text: item.text || "", meta: stopped ? "Stopped before a reply was sent" : (item.error || "Delivery failed"),
         });
         const actions = el("div", "needs-actions");
         const retry = el("button", "needs-btn primary", "Retry");
@@ -1949,7 +1951,7 @@ function renderNeeds() {
     for (const a of n.artifacts) {
       const btn = el("button", "needs-artifact");
       btn.type = "button";
-      btn.append(el("b", "", a.name || a.relPath || "file"), el("span", "", `${botName(a.botId)} · ${a.size ? `${Math.max(1, Math.round(a.size / 1024))} KB` : ""}`));
+      btn.append(el("b", "", a.name || a.relPath || "file"), el("span", "", `${botName(a.botId)} · ${a.size != null ? fmtSize(a.size) : ""}`));
       btn.onclick = () => openArtifactModal(a);
       grid.appendChild(btn);
     }
@@ -1978,7 +1980,7 @@ function openArtifactModal(a) {
   openModal({
     title: a.name || a.relPath || "Artifact",
     body: (root) => {
-      const meta = el("div", "muted", `${botName(a.botId)} · ${a.relPath}${a.size ? ` · ${Math.round(a.size / 1024)} KB` : ""}`);
+      const meta = el("div", "muted", `${botName(a.botId)} · ${a.relPath}${a.size != null ? ` · ${fmtSize(a.size)}` : ""}`);
       meta.style.cssText = "font-size:12px;margin-bottom:10px";
       root.appendChild(meta);
       const urlLine = el("div", "mobile-url", url);
@@ -2052,7 +2054,6 @@ async function openRoutineDialog(existing = null) {
       for (const [v, t] of [["cron", "Cron (5 fields, local time)"], ["every", "Every N minutes"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; typeSel.appendChild(o); }
       typeSel.value = draft.scheduleType;
       const typeLabel = el("label"); typeLabel.append("Schedule type", typeSel);
-      const scheduleWrap = el("div"); scheduleWrap.style.display = "flex"; scheduleWrap.style.flexDirection = "column"; scheduleWrap.style.gap = "5px";
       const schedLabel = el("label");
       const cronIn = document.createElement("input");
       cronIn.type = "text"; cronIn.placeholder = "*/15 * * * *"; cronIn.value = draft.cron;
@@ -2061,18 +2062,19 @@ async function openRoutineDialog(existing = null) {
       everyIn.type = "number"; everyIn.min = "1"; everyIn.value = String(draft.everyMinutes);
       everyIn.oninput = () => { draft.everyMinutes = Number(everyIn.value) || 1; };
       const hint = el("span", "rf-hint");
+      const schedHead = el("span", "rf-head", "Cron expression");
       const paintSched = () => {
-        scheduleWrap.innerHTML = "";
         if (draft.scheduleType === "cron") {
-          scheduleWrap.append(el("span", "", "Expression"), cronIn, hint);
+          schedHead.textContent = "Cron expression";
+          schedLabel.replaceChildren(schedHead, cronIn, hint);
           hint.textContent = "minute hour day month weekday — e.g. 0 9 * * 1-5 (weekdays 09:00)";
         } else {
-          scheduleWrap.append(el("span", "", "Minutes"), everyIn, hint);
+          schedHead.textContent = "Interval (minutes)";
+          schedLabel.replaceChildren(schedHead, everyIn, hint);
           hint.textContent = "Minimum once per minute.";
         }
       };
       typeSel.onchange = () => { draft.scheduleType = typeSel.value; paintSched(); };
-      schedLabel.append("Schedule", scheduleWrap);
       paintSched();
       row.append(typeLabel, schedLabel);
       form.appendChild(row);
@@ -2099,12 +2101,14 @@ async function openRoutineDialog(existing = null) {
       maxIn.type = "number"; maxIn.min = "5"; maxIn.value = String(draft.maxRuntimeSec);
       maxIn.oninput = () => { draft.maxRuntimeSec = Number(maxIn.value) || 300; };
       const maxLabel = el("label"); maxLabel.append("Max runtime (seconds)", maxIn);
-      const checkLabel = document.createElement("label"); checkLabel.className = "rf-check";
+      const statusLabel = el("label"); statusLabel.append("Status");
+      const checkLabel = el("span"); checkLabel.className = "rf-check";
       const enabledIn = document.createElement("input");
       enabledIn.type = "checkbox"; enabledIn.checked = draft.enabled;
       enabledIn.onchange = () => { draft.enabled = enabledIn.checked; };
       checkLabel.append(enabledIn, "Enabled");
-      row3.append(maxLabel, checkLabel);
+      statusLabel.append(checkLabel);
+      row3.append(maxLabel, statusLabel);
       form.appendChild(row3);
       root.appendChild(form);
 
@@ -2188,7 +2192,7 @@ async function renderVaultPane(r) {
     <div class="set-card vault-form">
       <input name="name" type="text" placeholder="OPENAI_API_KEY" autocomplete="off" spellcheck="false" aria-label="Secret name" />
       <input name="value" type="password" placeholder="Value (write-only)" autocomplete="new-password" aria-label="Secret value" />
-      <button class="set-btn" data-vault-add>Save</button>
+      <button class="set-btn" data-vault-add>Save secret</button>
     </div>`;
   h += `<div class="set-sec">Secrets (${secrets.length}) — names only</div><div class="set-card" id="vault-secret-list">`;
   if (!secrets.length) h += `<div class="set-pad"><p>No secrets stored yet.</p></div>`;
@@ -2196,7 +2200,7 @@ async function renderVaultPane(r) {
     h += `<div class="vault-row" data-name="${escapeHtml(s.name)}">
       <div class="v-main"><div class="v-name">${escapeHtml(s.name)}</div>
         <div class="v-meta">updated ${fmt(s.updatedAt)} · last used ${fmt(s.lastUsedAt)} · allowlist: ${escapeHtml(allowedFor(s.name))}</div></div>
-      <button class="set-btn set-danger" data-vault-del="${escapeHtml(s.name)}">Delete</button>
+      <button class="set-btn vault-del" data-vault-del="${escapeHtml(s.name)}">Delete</button>
     </div>`;
   }
   h += `</div>`;
@@ -2207,8 +2211,8 @@ async function renderVaultPane(r) {
     h += `<div class="vault-row" data-bot="${escapeHtml(b.id)}">
       <div class="v-main"><div class="v-name" style="font-family:inherit">${escapeHtml(b.name || b.id)}</div>
         <div class="v-meta">Secret names this bot may use via vault_use, comma separated, or * for all.</div></div>
-      <input class="mobile-input vault-allow-input" style="width:220px" type="text" value="${escapeHtml(list.join(", "))}" placeholder="e.g. GROQ_API_KEY" aria-label="Allowlist for ${escapeHtml(b.name || b.id)}" />
-      <button class="set-btn" data-allow-save="${escapeHtml(b.id)}">Save</button>
+      <input class="mobile-input vault-allow-input" type="text" value="${escapeHtml(list.join(", "))}" placeholder="e.g. GROQ_API_KEY" aria-label="Allowlist for ${escapeHtml(b.name || b.id)}" />
+      <button class="set-btn" data-allow-save="${escapeHtml(b.id)}">Save allowlist</button>
     </div>`;
   }
   h += `</div><div class="set-tail"></div>`;
@@ -2272,20 +2276,20 @@ async function renderMobilePane(r) {
     </div>`;
   if (st.enabled) {
     h += `<div class="set-sec">Pair a phone</div><div class="set-card set-pad">
-      <div class="set-trow mobile-long"><div><b>One-time pairing code</b><p>Open the link on your phone (same tailnet) or scan the QR. Codes are single-use and expire in 5 minutes.</p></div>
-      <button class="set-btn" id="mobile-pair">Pair new device</button></div>
+      <div class="set-trow mobile-long"><div><b>One-time pairing code</b><p>Open the link on your phone (same tailnet) or scan the QR. Codes are single-use and expire in 5 minutes.</p></div></div>
+      <div class="mobile-actions"><button class="set-btn" id="mobile-pair">Pair new device</button></div>
       <div id="mobile-pair-out"></div>
-      <p style="margin-top:8px;font-size:11.5px;color:var(--muted)">SSH fallback: <code>ssh -L ${port}:127.0.0.1:${port} jett@${escapeHtml(ip)}</code>, then open <code>http://127.0.0.1:${port}/m/</code>.</p>
+      <p class="mobile-ssh">SSH fallback: <code>ssh -L ${port}:127.0.0.1:${port} jett@${escapeHtml(ip)}</code>, then open <code>http://127.0.0.1:${port}/m/</code>.</p>
     </div>`;
     h += `<div class="set-sec">Sessions (${(st.sessions || []).length})</div><div class="set-card" id="mobile-sessions">`;
     if (!(st.sessions || []).length) h += `<div class="set-pad"><p>No paired devices yet.</p></div>`;
     for (const s of st.sessions || []) {
       h += `<div class="mobile-row"><div class="v-main"><div class="v-name" style="font-family:inherit">${escapeHtml(s.label || "Device")}</div>
         <div class="v-meta">paired ${new Date(s.createdAt || Date.now()).toLocaleString()} · last used ${s.lastUsedAt ? new Date(s.lastUsedAt).toLocaleString() : "never"}</div></div>
-        <button class="set-btn set-danger" data-revoke="${escapeHtml(s.id)}">Revoke</button></div>`;
+        <button class="set-btn vault-del" data-revoke="${escapeHtml(s.id)}">Revoke</button></div>`;
     }
     h += `</div>`;
-    if ((st.sessions || []).length) h += `<div style="padding:10px 0"><button class="set-btn set-danger" id="mobile-revoke-all">Revoke all devices</button></div>`;
+    if ((st.sessions || []).length) h += `<div style="padding:10px 0"><button class="set-btn vault-del" id="mobile-revoke-all">Revoke all devices</button></div>`;
   }
   h += `<div class="set-tail"></div>`;
   r.innerHTML = h;
@@ -2313,10 +2317,10 @@ async function renderMobilePane(r) {
       }
       const code = el("div", "mobile-url", `Code: ${escapeHtml(out.code || "")} — open ${escapeHtml(out.url || "")}`);
       box.appendChild(code);
-      const copy = el("button", "set-btn", "Copy link");
-      copy.style.marginTop = "8px";
+      r.querySelectorAll(".mobile-copy").forEach((n) => n.remove());
+      const copy = el("button", "set-btn mobile-copy", "Copy link");
       copy.onclick = async () => { try { await navigator.clipboard.writeText(out.url || ""); toast("Pairing link copied"); } catch { toast("Copy failed — select the link above", "err"); } };
-      box.appendChild(copy);
+      r.querySelector(".mobile-actions")?.appendChild(copy);
     } catch (e) { toast(String(e?.message || e), "err"); }
     pairBtn.disabled = false;
   };

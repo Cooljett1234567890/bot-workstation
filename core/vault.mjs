@@ -552,10 +552,13 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now } = {}) {
       void original;
     }
 
-    // 3. data/*.json (top level only, skip vault itself)
+    // 3. data/*.json (top level only, skip vault itself and app-managed mobile
+    // session state whose token hashes are already one-way hashes, not secrets)
     let top = [];
     try {
-      top = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isFile() && d.name.endsWith(".json")).map((d) => path.join(root, d.name));
+      top = fs.readdirSync(root, { withFileTypes: true })
+        .filter((d) => d.isFile() && d.name.endsWith(".json") && d.name !== "mobile.json")
+        .map((d) => path.join(root, d.name));
     } catch {}
     for (const p of top) {
       let obj = null;

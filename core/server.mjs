@@ -272,6 +272,7 @@ function syncTailnetListener(wantEnabled) {
     if (!ip) { log("mobile: no tailnet IP found; tailnet listener not started (localhost only)"); return; }
     try {
       tailnetServer = http.createServer(handleRequest);
+      tailnetServer.on("upgrade", (req, socket) => handleUpgrade(req, socket, { tailnet: true }));
       tailnetServer.on("error", (e) => { log("mobile tailnet listener error:", e?.message || e); tailnetServer = null; });
       tailnetServer.listen(PORT, ip, () => log(`mobile tailnet listener on http://${ip}:${PORT}/m/`));
     } catch (e) { log("mobile tailnet bind failed:", e?.message || e); tailnetServer = null; }
@@ -421,9 +422,10 @@ async function handleRequest(req, res) {
 }
 const server = http.createServer(handleRequest);
 
-server.on("upgrade", (req, socket) => {
+function handleUpgrade(req, socket, { tailnet = false } = {}) {
   const u = new URL(req.url, "http://127.0.0.1");
-  const vm = u.pathname.match(/^\/api\/bots\/([^/]+)\/browser\/view$/);
+  if (tailnet && !u.pathname.startsWith("/ws")) return socket.destroy();
+  const vm = !tailnet && u.pathname.match(/^\/api\/bots\/([^/]+)\/browser\/view$/);
   if (vm) {
     let bot = null;
     try { bot = store.getBot(decodeURIComponent(vm[1])); } catch {}
@@ -441,9 +443,13 @@ server.on("upgrade", (req, socket) => {
     });
     return;
   }
-  if (!req.url.startsWith("/ws")) return socket.destroy();
-  const wsUrl = new URL(req.url, "http://127.0.0.1");
-  const wsToken = wsUrl.searchParams.get("token");
+  if (u.pathname !== "/ws") return socket.destroy();
+  const wsToken = u.searchParams.get("token");
+  if (tailnet && !wsToken) {
+    const c = upgrade(req, socket);
+    if (c) c.close(4001, "unauthorized");
+    return;
+  }
   if (wsToken) {
     const sess = verifyMobile(wsToken);
     if (!sess) {
@@ -524,7 +530,8 @@ server.on("upgrade", (req, socket) => {
     if (msg.kind === "terminal-input") return terminalWrite(msg.sessionId, msg.data);
     if (msg.kind === "terminal-close") return terminalClose(msg.sessionId);
   };
-});
+}
+server.on("upgrade", (req, socket) => handleUpgrade(req, socket));
 
 async function mobileApi(req, res, url, p, body) {
   if (p === "/api/m/needs" && req.method === "GET") return json(res, 200, needsSnapshot());
