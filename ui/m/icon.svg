@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Bot Workstation">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1c1e26"/>
-      <stop offset="1" stop-color="#0f1014"/>
+      <stop offset="0" stop-color="#1c1c1c"/>
+      <stop offset="1" stop-color="#090909"/>
     </linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#7aa2f7"/>
-      <stop offset="1" stop-color="#5b7fd6"/>
+      <stop offset="0" stop-color="#fabf2e"/>
+      <stop offset="1" stop-color="#d98f1f"/>
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect x="64" y="64" width="384" height="384" rx="72" fill="#17181d" stroke="#26272e" stroke-width="8"/>
+  <rect x="64" y="64" width="384" height="384" rx="72" fill="#151515" stroke="#262626" stroke-width="8"/>
   <g fill="none" stroke="url(#accent)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
     <rect x="148" y="176" width="216" height="156" rx="40"/>
     <path d="M256 140v36"/>
@@ -18,8 +18,8 @@
     <path d="M256 332v30"/>
     <path d="M194 362h124"/>
   </g>
-  <circle cx="256" cy="136" r="16" fill="#7aa2f7"/>
-  <circle cx="206" cy="254" r="14" fill="#7aa2f7"/>
-  <circle cx="306" cy="254" r="14" fill="#7aa2f7"/>
-  <path d="M216 296c24 18 56 18 80 0" fill="none" stroke="#7aa2f7" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="256" cy="136" r="16" fill="#fabf2e"/>
+  <circle cx="206" cy="254" r="14" fill="#fabf2e"/>
+  <circle cx="306" cy="254" r="14" fill="#fabf2e"/>
+  <path d="M216 296c24 18 56 18 80 0" fill="none" stroke="#fabf2e" stroke-width="12" stroke-linecap="round"/>
 </svg>

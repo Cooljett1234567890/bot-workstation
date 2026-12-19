@@ -157,7 +157,7 @@ export function resolveArtifactPath({ dataDir = DATA, bot, relPath } = {}) {
 }
 
 function botNameOf(botsById, id) {
-  return botsById.get(id)?.name || id || "Bot";
+  return botsById.get(id)?.name || "Unknown bot";
 }
 
 function isoOrNull(v) { return v || null; }
@@ -191,7 +191,7 @@ export function buildNeeds({
       botId: d.botId,
       botName: botName(d.botId),
       text: scrub(String(d.text || "")).slice(0, 280),
-      error: scrub(String(d.error || "send failed")).slice(0, 280),
+      error: botsById.has(d.botId) ? scrub(String(d.error || "send failed")).slice(0, 280) : "The bot for this message no longer exists",
       at: d.failedAt || d.updatedAt || d.createdAt,
       actions: ["retry", "dismiss"],
       _sort: d.failedAt || d.updatedAt || d.createdAt || "",

@@ -1763,7 +1763,7 @@ function handleDeliveryEvent(ev) {
 }
 
 function botName(botId) {
-  return S.bots.find((b) => b.id === botId)?.name || botId || "Bot";
+  return S.bots.find((b) => b.id === botId)?.name || "Unknown bot";
 }
 
 function needsCardEl({ cls = "", tag = "", tagCls = "", who = "", when = "", text = "", meta = "", clickable = false, onClick = null }) {
@@ -1826,7 +1826,7 @@ function renderNeeds() {
         card.appendChild(actions);
       } else if (item.kind === "delivery-failed") {
         card = needsCardEl({
-          cls: "blocked", tag: "send failed", tagCls: "err", who: botName(item.botId), when: item.failedAt || item.updatedAt || item.createdAt,
+          cls: "blocked", tag: "send failed", tagCls: "err", who: item.botName || botName(item.botId), when: item.failedAt || item.updatedAt || item.createdAt,
           text: item.text || "", meta: item.error || "Delivery failed",
         });
         const actions = el("div", "needs-actions");
@@ -1853,7 +1853,7 @@ function renderNeeds() {
       } else {
         card = needsCardEl({
           cls: "blocked", tag: item.kind === "routine-failed" ? "routine failed" : "blocked", tagCls: "err",
-          who: botName(item.botId), when: item.at || item.createdAt || item.lastRunAt,
+          who: item.botName || botName(item.botId), when: item.at || item.createdAt || item.lastRunAt,
           text: item.name || item.title || "Routine failed",
           meta: item.summary || item.error || item.lastResult || "",
         });
@@ -1876,9 +1876,9 @@ function renderNeeds() {
   // 2. Working now (live queue / busy bots).
   needsSection(body, "Working now", n.working || [], (item) => {
     const card = needsCardEl({
-      cls: "working", tag: "working", tagCls: "info", who: botName(item.botId), when: item.startedAt || item.since,
+      cls: "working", tag: "working", tagCls: "info", who: item.botName || botName(item.botId), when: item.startedAt || item.since,
       text: item.activity || item.text || "Working…",
-      meta: [item.botId, item.queueDepth ? `${item.queueDepth} queued` : ""].filter(Boolean).join(" · "),
+      meta: item.queueDepth ? `${item.queueDepth} queued behind this turn` : "currently running", 
     });
     const actions = el("div", "needs-actions");
     const stop = el("button", "needs-btn danger", "Stop");
@@ -1899,9 +1899,9 @@ function renderNeeds() {
   // 3. Unread assistant replies.
   needsSection(body, "Unread replies", n.unread || [], (item) => {
     const card = needsCardEl({
-      cls: "unread", tag: "unread", tagCls: "info", who: botName(item.botId), when: item.at,
+      cls: "unread", tag: "unread", tagCls: "info", who: item.botName || botName(item.botId), when: item.at,
       text: item.text || item.preview || "(reply)",
-      meta: item.conversationId ? `conversation ${item.conversationId}` : "",
+      meta: "Click to jump to the reply",
       clickable: true,
       onClick: async () => {
         const conv = item.conversationId || S.conversation;
@@ -2265,18 +2265,17 @@ async function renderMobilePane(r) {
   const base = st.urls?.[0] || `http://${ip}:${port}/m/`;
   let h = `<div class="set-title">Mobile access</div>`;
   h += `<div class="set-card set-pad">
-      <div class="set-trow"><div><b>Phone access (Tailscale only)</b>
+      <div class="set-trow mobile-long"><div><b>Phone access (Tailscale only)</b>
         <p>Off by default. Binds a second listener on your tailnet IP only — never the public internet. Token required on every request.</p></div>
         <button class="set-switch ${st.enabled ? "on" : ""}" id="mobile-toggle" aria-label="Enable phone access"><span></span></button></div>
       <div class="v-meta" style="padding-top:8px">Status: ${st.enabled ? (st.listening ? "listening on the tailnet" : "enabled (tailnet interface not bound)") : "off"} · Tailscale IP ${escapeHtml(ip)}</div>
     </div>`;
   if (st.enabled) {
     h += `<div class="set-sec">Pair a phone</div><div class="set-card set-pad">
-      <div class="set-trow"><div><b>One-time pairing code</b><p>Open the link on your phone (same tailnet) or scan the QR. Codes are single-use and expire in 5 minutes.</p></div>
+      <div class="set-trow mobile-long"><div><b>One-time pairing code</b><p>Open the link on your phone (same tailnet) or scan the QR. Codes are single-use and expire in 5 minutes.</p></div>
       <button class="set-btn" id="mobile-pair">Pair new device</button></div>
       <div id="mobile-pair-out"></div>
-      <div class="mobile-url">${escapeHtml(base)}</div>
-      <p style="margin-top:8px;font-size:11.5px;color:var(--muted)">SSH fallback: <code>ssh -L ${port}:127.0.0.1:${port} jett@${escapeHtml(ip)}</code> then open <code>http://127.0.0.1:${port}/m/</code> (loopback is trusted on the desktop; set a session token or tunnel the tailnet URL).</p>
+      <p style="margin-top:8px;font-size:11.5px;color:var(--muted)">SSH fallback: <code>ssh -L ${port}:127.0.0.1:${port} jett@${escapeHtml(ip)}</code>, then open <code>http://127.0.0.1:${port}/m/</code>.</p>
     </div>`;
     h += `<div class="set-sec">Sessions (${(st.sessions || []).length})</div><div class="set-card" id="mobile-sessions">`;
     if (!(st.sessions || []).length) h += `<div class="set-pad"><p>No paired devices yet.</p></div>`;
