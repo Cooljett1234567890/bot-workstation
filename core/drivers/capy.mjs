@@ -27,7 +27,43 @@ const KEY_FILE = path.join(ADAPTER_DIR, ".capy-api-key");
 const SESS_FILE = path.join(ADAPTER_DIR, ".capy-sessions.json");
 const TRUST_FILE = path.join(HOME, ".config", "Capy", "device-trust.json");
 const WORKSPACES_FILE = path.join(HOME, ".capy", "device", "workspaces.json");
-const GUI = "/home/jett/Applications/capy-0.11.1-x86_64.AppImage";
+// Resolve the installed Capy AppImage dynamically: the updater can move the
+// installed file to `~/.cache/@capydesktop-updater/pending/capy-<new>.AppImage`
+// while the desktop entry still points at the old version. Pick the newest
+// executable AppImage found in either location.
+function findCapyGui() {
+  const dirs = [
+    "/home/jett/Applications",
+    path.join(HOME, "Applications"),
+    path.join(HOME, ".cache", "@capydesktop-updater", "pending"),
+  ];
+  const candidates = [];
+  for (const dir of dirs) {
+    let names = [];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!/^capy-.*\.AppImage$/i.test(name)) continue;
+      const p = path.join(dir, name);
+      try {
+        const st = fs.statSync(p);
+        if (st.isFile() && st.size > 0) candidates.push({ p, name });
+      } catch {}
+    }
+  }
+  const ver = (name) => (name.match(/capy-(\d+)\.(\d+)\.(\d+)/) || []).slice(1).map(Number);
+  candidates.sort((a, b) => {
+    const va = ver(a.name);
+    const vb = ver(b.name);
+    for (let i = 0; i < 3; i++) if ((va[i] || 0) !== (vb[i] || 0)) return (vb[i] || 0) - (va[i] || 0);
+    return a.name.localeCompare(b.name);
+  });
+  return candidates[0]?.p || "/home/jett/Applications/capy-0.11.1-x86_64.AppImage";
+}
+const GUI = findCapyGui();
 const API = "https://api.capy.ai/api/v1";
 
 export const DEFAULT_MODEL = "particle/particle-1";

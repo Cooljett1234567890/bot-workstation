@@ -72,6 +72,14 @@ async function runFreebuff(prompt, cwd, isCancelled, log, onProc) {
     cwd: dir,
     env: {
       ...process.env,
+      // Keep Freebuff inside the bot's own workspace even when that workspace
+      // lives inside a parent git checkout (data/ under the app repo). Without
+      // this ceiling Freebuff shows a "subdirectory of a git repo" modal that
+      // swallows the prompt; setting it to the workspace's parent still lets
+      // the workspace itself be a git repo.
+      GIT_CEILING_DIRECTORIES: [path.dirname(path.resolve(dir)), process.env.GIT_CEILING_DIRECTORIES]
+        .filter(Boolean)
+        .join(":"),
       TERM: "xterm-256color",
       COLORTERM: "truecolor",
       COLUMNS: "120",

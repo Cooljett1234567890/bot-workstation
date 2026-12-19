@@ -219,11 +219,14 @@ async function threadDims() {
     check("Muse dedicated Chromium is running (profile + pid)", prof?.running === true && alive, JSON.stringify({ running: prof?.running, pid: prof?.pid, bin: prof?.bin, dir: prof?.dir }));
     check("Muse binary resolved to /usr/bin/chromium", prof?.bin === "/usr/bin/chromium", String(prof?.bin));
     let hw = null;
-    try {
-      const c = spawnSync("hyprctl", ["clients", "-j"], { encoding: "utf8" });
-      const list = JSON.parse(c.stdout || "[]");
-      hw = list.find((x) => x.pid === prof?.pid);
-    } catch {}
+    for (let i = 0; i < 20 && !hw; i++) {
+      try {
+        const c = spawnSync("hyprctl", ["clients", "-j"], { encoding: "utf8" });
+        const list = JSON.parse(c.stdout || "[]");
+        hw = list.find((x) => x.pid === prof?.pid);
+      } catch {}
+      if (!hw) await sleep(250);
+    }
     check("Muse has a real window on Hyprland", !!hw, hw ? `${hw.class} — ${hw.title}` : "no client pid match");
 
     // Browser panel for a web bot: live CDP screencast (no iframe), with real
@@ -254,7 +257,7 @@ async function threadDims() {
     // Click the Muse composer inside the scaled live image, then type two keys.
     const imgRect = await evalJs(`(()=>{const r=document.querySelector('#web-live-img').getBoundingClientRect(); return {x:r.x,y:r.y,w:r.width,h:r.height};})()`);
     const cx = imgRect.x + imgRect.w * 0.45;
-    const cy = imgRect.y + imgRect.h * 0.863;
+    const cy = imgRect.y + imgRect.h * 0.892;
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: cx, y: cy });
     await send("Input.dispatchMouseEvent", { type: "mousePressed", x: cx, y: cy, button: "left", clickCount: 1 });
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: cx, y: cy, button: "left", clickCount: 1 });

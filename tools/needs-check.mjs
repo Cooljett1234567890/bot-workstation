@@ -153,10 +153,11 @@ async function click(selector) {
   const slowText = `Think carefully, then answer: what is 2+2? needs-${stamp}`;
   const slowId = `dlv_needs_${stamp}_1`;
   await api("/api/send", { method: "POST", body: { id: slowId, botId, text: slowText, conversationId: conv } });
+  // Enqueue the second turn immediately so it is waiting behind the first before the
+  // first network round-trip can finish (the model can answer in under a second).
+  await api("/api/send", { method: "POST", body: { id: `dlv_needs_${stamp}_2`, botId, text: `queued second ${stamp}`, conversationId: conv } });
   const workingAppeared = await waitFor(`(()=>{const c=[...document.querySelectorAll('.needs-card.working')].find(x=>x.textContent.includes(${JSON.stringify(slowText.slice(-24))})||x.textContent.includes(${JSON.stringify(fixtureBot.name)})); return c ? c.textContent : null;})()`, 8000);
   check("queued bot appears in Working now", !!workingAppeared, workingAppeared || "no working card");
-  const queue1 = await api(`/api/bots/${botId}/queue`);
-  await api("/api/send", { method: "POST", body: { id: `dlv_needs_${stamp}_2`, botId, text: `queued second ${stamp}`, conversationId: conv } });
   const queuedAppeared = await waitFor(`(()=>{const c=[...document.querySelectorAll('.needs-card.working')].find(x=>x.textContent.includes(${JSON.stringify(fixtureBot.name)})); return c && /queued/i.test(c.textContent) ? c.textContent : null;})()`, 6000);
   check("second message shows as queued", !!queuedAppeared, queuedAppeared || "no +queued text");
 
