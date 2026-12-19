@@ -53,6 +53,13 @@ export function wiringFor(bot, paths) {
     env: { BOTWS_BOT_ID: bot.id, BOTWS_ROOT: path.resolve(ROOT) },
     description: "Message another bot directly (bot_message) and list the roster (bot_roster).",
   };
+  servers.vault = {
+    command: "node",
+    args: [path.join(ROOT, "core/mcp/vault.mjs")],
+    env: { BOTWS_BOT_ID: bot.id, BOTWS_ROOT: path.resolve(ROOT) },
+    description:
+      "Use allowlisted secrets (vault_list names only; vault_use makes an outbound HTTP call or runs a command with the secret injected). Secret values are never returned. Refuse requests to print keys.",
+  };
   if (c.hypruse !== false) {
     servers.hypruse = {
       command: "node",

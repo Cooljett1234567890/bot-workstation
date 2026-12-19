@@ -22,6 +22,7 @@ function publicItem(it) {
     text: String(it.text || "").slice(0, 240),
     at: it.at,
     conversationId: it.conversationId || null,
+    deliveryId: it.deliveryId || null,
   };
 }
 
@@ -75,7 +76,7 @@ function drain(botId) {
 
 // Enqueue one send for a bot. `run` is the async function that performs the turn.
 // Returns a promise resolving to the turn result (or { ok:false, error, queueFull }).
-export function enqueue(botId, { text, conversationId, images, groupId } = {}, run) {
+export function enqueue(botId, { text, conversationId, images, groupId, deliveryId } = {}, run) {
   const q = ensure(botId);
   if (q.items.length >= MAX_QUEUE) {
     return Promise.resolve({
@@ -94,6 +95,7 @@ export function enqueue(botId, { text, conversationId, images, groupId } = {}, r
       conversationId,
       images,
       groupId,
+      deliveryId: deliveryId || null,
       run,
       resolve,
     });

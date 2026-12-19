@@ -115,7 +115,13 @@ class WsClient {
   send(obj) {
     this.write(0x01, Buffer.from(JSON.stringify(obj)));
   }
-  close() {
+  close(code = 1000, reason = "") {
+    if (this.alive) {
+      const b = Buffer.alloc(2 + Buffer.byteLength(String(reason)));
+      b.writeUInt16BE(Number(code) || 1000, 0);
+      b.write(String(reason), 2);
+      this.write(0x08, b);
+    }
     this.alive = false;
     try {
       this.socket.end();

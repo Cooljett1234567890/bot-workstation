@@ -7,7 +7,7 @@ import { DATA, ensure, id as newId, readJson, scrub } from "./util.mjs";
 export const STATES = ["pending", "sending", "accepted", "replied", "failed"];
 export const ALLOWED = {
   pending: ["sending", "failed"],
-  sending: ["accepted", "failed"],
+  sending: ["accepted", "failed", "pending"],
   accepted: ["replied", "failed"],
   failed: ["pending"],
   replied: [],
@@ -60,17 +60,19 @@ export function createDeliveryStore({ dir, notify, now } = {}) {
   const records = new Map(); // id -> record
   const byBot = new Map(); // botId -> Map(id -> record)
   let loaded = false;
+  let notifier = typeof notify === "function" ? notify : null;
 
   function fileFor(botId) {
     return path.join(baseDir, `${String(botId).replace(/[^A-Za-z0-9_.-]/g, "_")}.json`);
   }
 
   function emit(record, event) {
-    if (typeof notify !== "function") return;
+    if (typeof notifier !== "function") return;
     try {
-      notify(cleanRecord(record), event);
+      notifier(cleanRecord(record), event);
     } catch {}
   }
+  function setNotifier(fn) { notifier = typeof fn === "function" ? fn : null; }
 
   function ensureBot(botId) {
     if (!byBot.has(botId)) byBot.set(botId, new Map());
@@ -186,6 +188,7 @@ export function createDeliveryStore({ dir, notify, now } = {}) {
       updated.error = null;
       updated.failedAt = null;
       updated.dismissed = false;
+      if (rec.state === "failed") updated.attempts = 0;
     }
     save(updated, next);
     return cleanRecord(updated);
@@ -255,7 +258,7 @@ export function createDeliveryStore({ dir, notify, now } = {}) {
     create, get, find, list, transition, update,
     markSending, markAccepted, markReplied, markFailed,
     retry, dismiss, load, flush, reconcile,
-    fileFor,
+    setNotifier, fileFor,
   };
 }
 

@@ -7,8 +7,9 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import { upgrade } from "./ws.mjs";
-import { DATA, ROOT, ensure, log, readJson, writeJson, readText, writeText, appendJsonl, readJsonl, id, scrub } from "./util.mjs";
+import { DATA, ROOT, ensure, log, readJson, writeJson, readText, writeText, appendJsonl, readJsonl, id, scrub, scrubDeep } from "./util.mjs";
 import * as store from "./botstore.mjs";
 import { driverFor, driverCatalog } from "./drivers/index.mjs";
 import { lanes, upsertCustomLane, resolveKeyEnv } from "./lanes.mjs";
@@ -24,10 +25,17 @@ import { knownSite, openDedicated, profileState, obscuraProfileState, attachBrow
 import { webInfo } from "./drivers/web.mjs";
 import { enqueue, cancelQueued, clearQueue, queueState, queueSnapshot, queueDepth, setQueueNotifier } from "./queue.mjs";
 import { getVoiceConfig, updateVoiceConfig, speakText, transcribeAudio } from "./voice.mjs";
+import { createDeliveryStore, reconcileRecord } from "./deliveries.mjs";
+import { listApprovals, getApproval, requestApproval, decideApproval, setApprovalNotifier } from "./approvals.mjs";
+import { setRoutineRunner, setRoutineNotifier, startScheduler, stopScheduler, listRoutines, getRoutine, createRoutine, updateRoutine, removeRoutine, runRoutineNow, routineHistory } from "./scheduler.mjs";
+import { vault, vaultStatus, listSecrets, setSecret, removeSecret, vaultUseSecret, vaultAudit, vaultAllowlistFor } from "./vault.mjs";
+import { mobile, enabled as mobileEnabled, setEnabled as setMobileEnabled, pair as pairMobile, exchange as exchangeMobile, verify as verifyMobile, revoke as revokeMobile, revokeAll as revokeAllMobile, sessions as mobileSessions, activePairing as activeMobilePairing } from "./mobile.mjs";
+import { buildNeeds, markConversationRead, seedNeedsState, conversationMessages, listArtifacts, resolveArtifactPath, workspaceOverview } from "./needs.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(__dirname, "..", "ui");
 const PORT = Number(process.env.BOTWS_PORT || getArg("--port") || 7787);
+if (!process.env.BOTWS_PORT) process.env.BOTWS_PORT = String(PORT);
 
 function getArg(name) {
   const i = process.argv.indexOf(name);
@@ -43,23 +51,263 @@ function broadcast(obj) {
   for (const s of sockets) s.send(obj);
 }
 
-setQueueNotifier((botId, state) => broadcast({ kind: "queue", botId, ...state }));
+setQueueNotifier((botId, state) => { broadcast({ kind: "queue", botId, ...state }); scheduleNeeds(); });
+
+// ---------------------------------------------------------------- items A-E helpers
+const deliveryStore = createDeliveryStore();
+deliveryStore.setNotifier((record, event) => {
+  broadcast(scrubDeep({ kind: "delivery", event, delivery: record }));
+  scheduleNeeds();
+});
+const inFlightDeliveries = new Set();
+let needsTimer = null;
+let tailnetServer = null;
+setApprovalNotifier(
+  (approval) => { broadcast(scrubDeep({ kind: "approval", approval })); scheduleNeeds(); },
+  (resolved) => { broadcast(scrubDeep({ kind: "approval-resolved", ...resolved })); scheduleNeeds(); },
+);
+
+function scheduleNeeds() {
+  if (needsTimer) return;
+  needsTimer = setTimeout(() => {
+    needsTimer = null;
+    try { broadcast(scrubDeep({ kind: "needs", needs: needsSnapshot() })); } catch {}
+  }, 60);
+  if (typeof needsTimer.unref === "function") needsTimer.unref();
+}
+
+function isLoopback(addr) {
+  const a = String(addr || "");
+  return !a || a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
+}
+function tokenFromReq(req, url) {
+  const h = String(req.headers.authorization || "");
+  const m = h.match(/^Bearer\s+(.+)$/i);
+  if (m) return m[1].trim();
+  return url?.searchParams?.get("token") || null;
+}
+
+function statusMap() {
+  const out = {};
+  for (const [bid, inst] of instances) {
+    try { out[bid] = inst.status || "idle"; } catch { out[bid] = "idle"; }
+  }
+  return out;
+}
+
+function allMessages(botId) {
+  try { return conversationMessages(botId, null, messagesIndex.get(botId) || []); } catch { return []; }
+}
+
+function latestConversationId(botId) {
+  try {
+    const dir = store.botPaths(botId).convos;
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))
+      .map((f) => ({ c: f.slice(0, -6), t: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    if (files.length) return files[0].c;
+  } catch {}
+  const mem = [...(messagesIndex.get(botId) || [])].reverse().find((m) => m.conversationId);
+  return mem?.conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
+}
+
+function hasUserDeliveryEcho(botId, conversationId, deliveryId) {
+  if (!botId || !conversationId || !deliveryId) return false;
+  const msgs = allMessages(botId);
+  return msgs.some((m) => m.role === "user" && m.conversationId === conversationId && String(m.deliveryId || "") === String(deliveryId));
+}
+
+function findReplyForDelivery(botId, conversationId, deliveryId) {
+  const msgs = allMessages(botId).filter((m) => m.conversationId === conversationId);
+  const u = msgs.findIndex((m) => m.role === "user" && String(m.deliveryId || "") === String(deliveryId));
+  if (u >= 0) {
+    for (let i = u + 1; i < msgs.length; i++) if (msgs[i].role === "assistant") return msgs[i];
+  }
+  const last = [...msgs].reverse().find((m) => m.role === "assistant");
+  return last || null;
+}
+
+function needsSnapshot() {
+  const bots = store.listBots();
+  const groups = (() => {
+    try {
+      return groupStore().list().map((g) => ({ ...g, messages: groupStore().messages(g.id).slice(-200) }));
+    } catch { return []; }
+  })();
+  return buildNeeds({
+    dataDir: DATA,
+    bots,
+    deliveryStore,
+    approvals: listApprovals(),
+    routines: listRoutines(),
+    queues: queueSnapshot(),
+    groups,
+    messagesForBot: (botId) => allMessages(botId),
+    statuses: statusMap(),
+    now: new Date(),
+  });
+}
+
+async function dispatchDelivery(id) {
+  let rec = deliveryStore.get(id);
+  if (!rec) return { ok: false, error: `delivery not found: ${id}` };
+  if (rec.state !== "pending") {
+    return { ok: rec.state === "sending" || rec.state === "accepted" || rec.state === "replied", duplicate: true, delivery: rec };
+  }
+  if (inFlightDeliveries.has(id)) return { ok: true, inFlight: true, duplicate: true, delivery: rec };
+  const bot = (() => { try { return store.getBot(rec.botId); } catch { return null; } })();
+  if (!bot) {
+    try { deliveryStore.markFailed(id, `no such bot: ${rec.botId}`); } catch {}
+    scheduleNeeds();
+    return { ok: false, error: `no such bot: ${rec.botId}`, delivery: deliveryStore.get(id) };
+  }
+  const conv = rec.conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
+  if (!rec.conversationId) { try { rec = deliveryStore.update(id, { conversationId: conv }); } catch {} }
+  try { rec = deliveryStore.markSending(id); } catch (e) { return { ok: false, error: e.message, delivery: deliveryStore.get(id) }; }
+  inFlightDeliveries.add(id);
+  const alreadyEchoed = hasUserDeliveryEcho(rec.botId, conv, id);
+  try {
+    const r = await sendToBot(rec.botId, rec.text, { conversationId: conv, deliveryId: id, quiet: alreadyEchoed });
+    if (!r.ok) {
+      try { deliveryStore.markFailed(id, r.error || "send failed"); } catch {}
+      scheduleNeeds();
+      return { ok: false, error: r.error || "send failed", cancelled: !!r.cancelled, delivery: deliveryStore.get(id) };
+    }
+    let cur = deliveryStore.get(id);
+    if (cur?.state === "sending") cur = deliveryStore.markAccepted(id);
+    const reply = findReplyForDelivery(rec.botId, conv, id);
+    if (reply && cur?.state === "accepted") {
+      cur = deliveryStore.markReplied(id, { replyMessageId: reply.id || null });
+    }
+    scheduleNeeds();
+    return { ok: true, reply: reply?.text || "", conversationId: conv, delivery: cur || deliveryStore.get(id) };
+  } catch (e) {
+    try { deliveryStore.markFailed(id, e?.message || String(e)); } catch {}
+    scheduleNeeds();
+    return { ok: false, error: scrub(String(e?.message || e)), delivery: deliveryStore.get(id) };
+  } finally {
+    inFlightDeliveries.delete(id);
+    scheduleNeeds();
+  }
+}
+
+function sendMessageDelivery({ id: reqId, botId, text, conversationId, groupId, source } = {}) {
+  if (!botId) throw Object.assign(new Error("botId required"), { status: 400 });
+  if (reqId) {
+    const existing = deliveryStore.get(reqId);
+    if (existing) {
+      if (existing.state === "pending") dispatchDelivery(existing.id).catch(() => {});
+      return { ok: existing.state !== "failed", duplicate: true, record: deliveryStore.get(existing.id) || existing, delivery: deliveryStore.get(existing.id) || existing, error: existing.state === "failed" ? existing.error : undefined };
+    }
+  }
+  if (String(text ?? "").length === 0 && !reqId) throw Object.assign(new Error("text required"), { status: 400 });
+  const { record, duplicate } = deliveryStore.create({ id: reqId || undefined, botId, text: String(text ?? ""), conversationId, groupId, source: source || "chat" });
+  if (!duplicate) dispatchDelivery(record.id).catch((e) => log("delivery dispatch failed:", e?.message || e));
+  const cur = deliveryStore.get(record.id) || record;
+  return { ok: true, duplicate, record: cur, delivery: cur };
+}
+
+function retryDeliveryRecord(id, botId) {
+  const rec = deliveryStore.get(id, botId);
+  if (!rec) throw Object.assign(new Error("delivery not found"), { status: 404 });
+  const pending = deliveryStore.retry(id, rec.botId);
+  dispatchDelivery(id).catch((e) => log("delivery retry failed:", e?.message || e));
+  return { ok: true, delivery: deliveryStore.get(id) || pending };
+}
+function dismissDeliveryRecord(id, botId) {
+  const rec = deliveryStore.get(id, botId);
+  if (!rec) throw Object.assign(new Error("delivery not found"), { status: 404 });
+  const out = deliveryStore.dismiss(id, rec.botId);
+  try { deliveryStore.update(id, { dismissed: true }, rec.botId); } catch {}
+  scheduleNeeds();
+  return { ok: true, delivery: deliveryStore.get(id) || out };
+}
+
+async function stopBot(botId) {
+  clearQueue(botId);
+  for (const rec of deliveryStore.list({ botId })) {
+    if (rec.state === "pending") { try { deliveryStore.markFailed(rec.id, "stopped"); } catch {} }
+  }
+  const inst = instances.get(botId);
+  if (inst?.stop) { try { await inst.stop(); } catch {} }
+  scheduleNeeds();
+  return { ok: true, botId };
+}
+
+function markRead({ botId, conversationId, upTo } = {}) {
+  if (!botId) throw Object.assign(new Error("botId required"), { status: 400 });
+  let conv = conversationId || null;
+  if (!conv) {
+    const msgs = allMessages(botId);
+    if (upTo) {
+      const hit = msgs.find((m) => String(m.id) === String(upTo));
+      conv = hit?.conversationId || null;
+    }
+    conv = conv || latestConversationId(botId);
+  }
+  const marker = markConversationRead({ dataDir: DATA, botId, conversationId: conv, upTo: upTo || undefined });
+  scheduleNeeds();
+  return { ok: true, botId, conversationId: conv, marker, needs: needsSnapshot() };
+}
+
+function tailnetIp() {
+  if (process.env.BOTWS_TAILNET_IP) return process.env.BOTWS_TAILNET_IP;
+  try {
+    const out = execFileSync("tailscale", ["ip", "-4"], { encoding: "utf8", timeout: 2500 }).trim().split(/\s+/)[0];
+    if (/^100\./.test(out)) return out;
+  } catch {}
+  try {
+    const out = execFileSync("ip", ["-4", "-o", "addr", "show", "dev", "tailscale0"], { encoding: "utf8", timeout: 2000 });
+    const m = out.match(/inet\s+(100\.\d+\.\d+\.\d+)/);
+    if (m) return m[1];
+  } catch {}
+  return null;
+}
+
+function syncTailnetListener(wantEnabled) {
+  if (process.env.BOTWS_NO_TAILNET_BIND === "1") return;
+  if (wantEnabled) {
+    if (tailnetServer) return;
+    const ip = tailnetIp();
+    if (!ip) { log("mobile: no tailnet IP found; tailnet listener not started (localhost only)"); return; }
+    try {
+      tailnetServer = http.createServer(handleRequest);
+      tailnetServer.on("error", (e) => { log("mobile tailnet listener error:", e?.message || e); tailnetServer = null; });
+      tailnetServer.listen(PORT, ip, () => log(`mobile tailnet listener on http://${ip}:${PORT}/m/`));
+    } catch (e) { log("mobile tailnet bind failed:", e?.message || e); tailnetServer = null; }
+  } else if (tailnetServer) {
+    try { tailnetServer.close(); } catch {}
+    tailnetServer = null;
+  }
+}
 
 function emitFor(botId, conversationId) {
   return (event) => {
     const payload = { ...event, botId, conversationId, at: new Date().toISOString() };
     if (event.type === "message" && event.message) {
+      const msg = { ...event.message };
+      if (!msg.id) msg.id = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      if (!msg.at) msg.at = payload.at;
+      payload.message = msg;
       const arr = messagesIndex.get(botId) || [];
-      arr.push({ ...event.message, conversationId });
+      arr.push({ ...msg, conversationId });
       messagesIndex.set(botId, arr.slice(-500));
       if (conversationId) {
         appendJsonl(path.join(store.botPaths(botId).convos, `${conversationId}.jsonl`), {
           kind: "message",
-          ...event.message,
+          ...msg,
+          conversationId,
         });
       }
+      const clean = scrubDeep({ kind: "message", botId, conversationId, message: msg, at: payload.at });
+      broadcast(clean);
+      scheduleNeeds();
     }
-    broadcast({ kind: "bot-event", ...payload });
+    if (event.type === "status") {
+      broadcast(scrubDeep({ kind: "status", botId, status: event.status || "idle", detail: event.detail || null, at: payload.at }));
+      scheduleNeeds();
+    }
+    broadcast(scrubDeep({ kind: "bot-event", ...payload }));
   };
 }
 
@@ -74,19 +322,17 @@ function instanceFor(botId) {
 }
 
 
-export function sendToBot(botId, text, { conversationId, images, groupId, from, quiet } = {}) {
-  return enqueue(botId, { text, conversationId, images, groupId }, async () => {
+export function sendToBot(botId, text, { conversationId, images, groupId, from, quiet, deliveryId } = {}) {
+  return enqueue(botId, { text, conversationId, images, groupId, deliveryId }, async () => {
     const bot = store.getBot(botId);
     const conv = conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
     const inst = instanceFor(botId);
-    // rebind emitter to this conversation
-    inst.__ctx = inst.__ctx;
     const emit = emitFor(botId, conv);
     rebindEmit(inst, emit);
     if (from && from !== "user") {
-      emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString(), from } });
+      emit({ type: "message", message: { id: deliveryId || `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString(), from, deliveryId: deliveryId || null } });
     } else if (!quiet) {
-      emit({ type: "message", message: { id: `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString() } });
+      emit({ type: "message", message: { id: deliveryId || `m_${Date.now().toString(36)}`, role: "user", text, at: new Date().toISOString(), deliveryId: deliveryId || null } });
     }
     const res = await inst.send({ conversationId: conv, text, images, groupId });
     return { ...res, conversationId: conv };
@@ -152,16 +398,28 @@ export async function botMessage({ from, to, message, waitSeconds = 180 }) {
 }
 
 // ---------------------------------------------------------------- HTTP routing
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   try {
+    if (!isLoopback(req.socket.remoteAddress)) {
+      const tok = tokenFromReq(req, url);
+      if (url.pathname === "/api/m/exchange" && req.method === "POST") { /* pairing exchange is public (rate-limited + code) */ }
+      else if (url.pathname.startsWith("/api/")) {
+        const sess = tok ? verifyMobile(tok) : null;
+        if (url.pathname.startsWith("/api/m/") && sess) req.__mobile = sess;
+        else return json(res, 401, { error: "mobile session token required" });
+      } else if (!(url.pathname === "/m" || url.pathname.startsWith("/m/") || url.pathname === "/manifest.webmanifest" || url.pathname === "/sw.js" || url.pathname === "/favicon.ico")) {
+        return json(res, 403, { error: "not available on the tailnet listener" });
+      }
+    }
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     return await staticFile(req, res, url);
   } catch (e) {
     log("ERR", e?.stack || e?.message || e);
-    json(res, 500, { error: String(e?.message || e) });
+    json(res, 500, { error: scrub(String(e?.message || e)) });
   }
-});
+}
+const server = http.createServer(handleRequest);
 
 server.on("upgrade", (req, socket) => {
   const u = new URL(req.url, "http://127.0.0.1");
@@ -184,10 +442,20 @@ server.on("upgrade", (req, socket) => {
     return;
   }
   if (!req.url.startsWith("/ws")) return socket.destroy();
+  const wsUrl = new URL(req.url, "http://127.0.0.1");
+  const wsToken = wsUrl.searchParams.get("token");
+  if (wsToken) {
+    const sess = verifyMobile(wsToken);
+    if (!sess) {
+      const c = upgrade(req, socket);
+      if (c) c.close(4001, "unauthorized");
+      return;
+    }
+  }
   const client = upgrade(req, socket);
   if (!client) return;
   sockets.add(client);
-  client.send({ kind: "hello", drivers: driverCatalog(), bots: store.listBots().map(decorate), queues: queueSnapshot() });
+  client.send({ kind: "hello", drivers: driverCatalog(), bots: store.listBots().map(decorate), queues: queueSnapshot(), needs: needsSnapshot() });
   client.onmessage = async (raw) => {
     let msg;
     try {
@@ -197,9 +465,39 @@ server.on("upgrade", (req, socket) => {
     }
     if (msg.kind === "ping") return client.send({ kind: "pong" });
     if (msg.kind === "send") {
-      const r = await sendToBot(msg.botId, msg.text, { conversationId: msg.conversationId });
-      if (!r.ok) client.send({ kind: "error", botId: msg.botId, error: r.error });
-      return client.send({ kind: "sent", botId: msg.botId, conversationId: r.conversationId });
+      if (msg.botId && !store.getBot(msg.botId)) {
+        client.send({ kind: "error", botId: msg.botId, error: `no such bot: ${msg.botId}` });
+        return client.send({ kind: "sent", botId: msg.botId, ok: false });
+      }
+      const out = sendMessageDelivery({ id: msg.id || msg.deliveryId, botId: msg.botId, text: msg.text, conversationId: msg.conversationId, source: "chat" });
+      if (out.error) client.send({ kind: "error", botId: msg.botId, error: out.error });
+      else client.send({ kind: "sent", botId: msg.botId, id: out.record?.id, deliveryId: out.record?.id, conversationId: out.record?.conversationId || msg.conversationId });
+      return;
+    }
+    if (msg.kind === "delivery-sync") {
+      const ids = Array.isArray(msg.ids) ? msg.ids : [];
+      const states = ids.map((id) => { try { return deliveryStore.get(id) || null; } catch { return null; } });
+      return client.send({ kind: "delivery-state", ids, states });
+    }
+    if (msg.kind === "delivery-retry") {
+      try {
+        const rec = deliveryStore.get(msg.id, msg.botId);
+        if (!rec) return client.send({ kind: "error", error: "delivery not found" });
+        const out = retryDeliveryRecord(msg.id, rec.botId);
+        return client.send({ kind: "delivery", event: "retry", delivery: out.delivery });
+      } catch (e) {
+        return client.send({ kind: "error", error: scrub(String(e?.message || e)) });
+      }
+    }
+    if (msg.kind === "delivery-dismiss") {
+      try {
+        const rec = deliveryStore.get(msg.id, msg.botId);
+        if (!rec) return client.send({ kind: "error", error: "delivery not found" });
+        const out = dismissDeliveryRecord(msg.id, rec.botId);
+        return client.send({ kind: "delivery", event: "dismiss", delivery: out.delivery });
+      } catch (e) {
+        return client.send({ kind: "error", error: scrub(String(e?.message || e)) });
+      }
     }
     if (msg.kind === "group-send") {
       await routeGroupMessage(msg.groupId, msg.text, msg.targetBotId, groupHooks);
@@ -210,9 +508,7 @@ server.on("upgrade", (req, socket) => {
       return client.send({ kind: "queue-cancelled", botId: msg.botId, itemId: msg.itemId, removed });
     }
     if (msg.kind === "stop") {
-      clearQueue(msg.botId);
-      const inst = instances.get(msg.botId);
-      if (inst?.stop) await inst.stop();
+      await stopBot(msg.botId);
       return client.send({ kind: "stopped", botId: msg.botId });
     }
     if (msg.kind === "steer") {
@@ -229,6 +525,86 @@ server.on("upgrade", (req, socket) => {
     if (msg.kind === "terminal-close") return terminalClose(msg.sessionId);
   };
 });
+
+async function mobileApi(req, res, url, p, body) {
+  if (p === "/api/m/needs" && req.method === "GET") return json(res, 200, needsSnapshot());
+  if (p === "/api/m/needs/read" && req.method === "POST") {
+    try { return json(res, 200, markRead(body)); }
+    catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  if (p === "/api/m/bots" && req.method === "GET") {
+    return json(res, 200, { bots: store.listBots().map((b) => {
+      const d = decorate(b);
+      return { ...d, conversationId: latestConversationId(b.id), lastReply: d.lastMessage || "" };
+    }) });
+  }
+  if (p === "/api/m/approvals" && req.method === "GET") return json(res, 200, { approvals: listApprovals() });
+  let m = p.match(/^\/api\/m\/approvals\/([^/]+)$/);
+  if (m && req.method === "POST") {
+    const id = decodeURIComponent(m[1]);
+    const decision = body.decision ?? (body.allow === true ? "allow" : body.allow === false ? "deny" : "deny");
+    const out = decideApproval(id, decision);
+    scheduleNeeds();
+    return json(res, out.ok ? 200 : 404, out);
+  }
+  m = p.match(/^\/api\/m\/deliveries\/([^/]+)\/(retry|dismiss)$/);
+  if (m && req.method === "POST") {
+    try {
+      const id = decodeURIComponent(m[1]);
+      return json(res, 200, m[2] === "retry" ? retryDeliveryRecord(id, body.botId) : dismissDeliveryRecord(id, body.botId));
+    } catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  m = p.match(/^\/api\/m\/bots\/([^/]+)\/messages$/);
+  if (m && req.method === "GET") {
+    const botId = decodeURIComponent(m[1]);
+    if (!store.getBot(botId)) return json(res, 404, { error: "no such bot" });
+    const conv = url.searchParams.get("conversation") || url.searchParams.get("conversationId") || latestConversationId(botId);
+    const live = (messagesIndex.get(botId) || []).filter((x) => !x.conversationId || x.conversationId === conv);
+    const messages = conversationMessages(botId, conv, live);
+    return json(res, 200, { conversationId: conv, messages });
+  }
+  m = p.match(/^\/api\/m\/bots\/([^/]+)$/);
+  if (m && req.method === "GET") {
+    const botId = decodeURIComponent(m[1]);
+    const bot = (() => { try { return store.getBot(botId); } catch { return null; } })();
+    if (!bot) return json(res, 404, { error: "no such bot" });
+    return json(res, 200, { bot: decorate(bot), conversationId: latestConversationId(botId), conversations: store.conversations(botId) });
+  }
+  if (p === "/api/m/send" && req.method === "POST") {
+    try { return json(res, 200, sendMessageDelivery({ ...body, source: "mobile" })); }
+    catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  if (p === "/api/m/stop" && req.method === "POST") {
+    const botId = body.botId || body.id;
+    if (!botId) return json(res, 400, { error: "botId required" });
+    return json(res, 200, await stopBot(botId));
+  }
+  if (p === "/api/m/artifacts/open" && req.method === "GET") return serveArtifact(res, url);
+  return json(res, 404, { error: "not found" });
+}
+
+function serveArtifact(res, url) {
+  try {
+    const botId = url.searchParams.get("botId");
+    const relPath = url.searchParams.get("relPath") || url.searchParams.get("path");
+    const bot = botId ? store.getBot(botId) : null;
+    const abs = resolveArtifactPath({ dataDir: DATA, bot, relPath });
+    const st = fs.statSync(abs);
+    const ext = path.extname(abs).toLowerCase();
+    const type = MIME[ext] || (ext === ".md" || ext === ".txt" || ext === ".log" ? "text/plain; charset=utf-8" : "application/octet-stream");
+    const safeName = encodeURIComponent(path.basename(abs));
+    res.writeHead(200, {
+      "content-type": type,
+      "content-length": st.size,
+      "cache-control": "no-store",
+      "content-disposition": `inline; filename*=UTF-8''${safeName}`,
+      "x-content-type-options": "nosniff",
+    });
+    fs.createReadStream(abs).pipe(res);
+  } catch (e) {
+    json(res, 400, { error: scrub(String(e?.message || e)) });
+  }
+}
 
 async function api(req, res, url) {
   const p = url.pathname;
@@ -265,6 +641,211 @@ async function api(req, res, url) {
   }
   const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
 
+  // ---- mobile pairing + API (token-authenticated except exchange)
+  if (p === "/api/m/exchange" && req.method === "POST") {
+    try {
+      const key = String(req.socket.remoteAddress || "global");
+      const out = exchangeMobile(body.code, key);
+      return json(res, 200, { ...out, ok: true });
+    } catch (e) {
+      return json(res, e.status || 400, { error: scrub(String(e?.message || e)), code: e.code || "ERROR" });
+    }
+  }
+  if (p.startsWith("/api/m/")) {
+    if (req.__mobile == null) {
+      const tok = tokenFromReq(req, url);
+      if (!mobileEnabled()) return json(res, 403, { error: "Mobile access is disabled" });
+      const sess = tok ? verifyMobile(tok) : null;
+      if (!sess) return json(res, 401, { error: "mobile session token required" });
+      req.__mobile = sess;
+    }
+    return await mobileApi(req, res, url, p, body);
+  }
+
+  // ---- deliveries
+  if (p === "/api/deliveries" && req.method === "GET") {
+    return json(res, 200, { deliveries: deliveryStore.list({ status: url.searchParams.get("status") || undefined, botId: url.searchParams.get("botId") || undefined }) });
+  }
+  if (p === "/api/deliveries" && req.method === "POST") {
+    try { return json(res, 200, sendMessageDelivery({ ...body, source: body.source || "chat" })); }
+    catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  let m = p.match(/^\/api\/deliveries\/([^/]+)$/);
+  if (m && req.method === "GET") {
+    const d = deliveryStore.get(decodeURIComponent(m[1]), url.searchParams.get("botId") || undefined);
+    return d ? json(res, 200, { delivery: d }) : json(res, 404, { error: "delivery not found" });
+  }
+  m = p.match(/^\/api\/deliveries\/([^/]+)\/(retry|dismiss|cancel)$/);
+  if (m && req.method === "POST") {
+    try {
+      const id = decodeURIComponent(m[1]);
+      const action = m[2];
+      if (action === "retry") return json(res, 200, retryDeliveryRecord(id, body.botId));
+      if (action === "dismiss") return json(res, 200, dismissDeliveryRecord(id, body.botId));
+      const rec = deliveryStore.get(id, body.botId);
+      if (!rec) return json(res, 404, { error: "delivery not found" });
+      if (rec.state === "replied") return json(res, 400, { error: "delivery already finished" });
+      const out = deliveryStore.markFailed(id, "cancelled", rec.botId);
+      scheduleNeeds();
+      return json(res, 200, { ok: true, delivery: out });
+    } catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+  }
+
+  // ---- approvals
+  if (p === "/api/approvals" && req.method === "GET") return json(res, 200, { approvals: listApprovals() });
+  if (p === "/api/approvals/request" && req.method === "POST") {
+    const decision = await requestApproval({ botId: body.botId, kind: body.kind, tool: body.tool, title: body.title, detail: body.detail, timeoutMs: body.timeoutMs });
+    return json(res, 200, { decision });
+  }
+  m = p.match(/^\/api\/approvals\/([^/]+)$/);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    if (req.method === "GET") {
+      const a = getApproval(id);
+      return a ? json(res, 200, { approval: a }) : json(res, 404, { error: "approval not found" });
+    }
+    if (req.method === "POST") {
+      const decision = body.decision ?? (body.allow === true ? "allow" : body.allow === false ? "deny" : "deny");
+      const out = decideApproval(id, decision);
+      scheduleNeeds();
+      return json(res, out.ok ? 200 : 404, out);
+    }
+  }
+
+  // ---- needs-you canvas / workspace / artifacts
+  if (p === "/api/needs" && req.method === "GET") return json(res, 200, needsSnapshot());
+  if (p === "/api/needs/read" && req.method === "POST") {
+    try { return json(res, 200, markRead(body)); }
+    catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  if (p === "/api/workspace" && req.method === "GET") return json(res, 200, workspaceOverview({ dataDir: DATA, bots: store.listBots() }));
+  if (p === "/api/artifacts" && req.method === "GET") {
+    return json(res, 200, listArtifacts({ dataDir: DATA, bots: store.listBots(), botId: url.searchParams.get("botId") || null, max: Number(url.searchParams.get("max")) || 200 }));
+  }
+  if (p === "/api/artifacts/open" && req.method === "GET") return serveArtifact(res, url);
+
+  // ---- routines (in-app scheduler)
+  if (p === "/api/routines" && req.method === "GET") return json(res, 200, { routines: listRoutines() });
+  if (p === "/api/routines" && req.method === "POST") {
+    try {
+      const routine = createRoutine(body);
+      broadcast({ kind: "routines", routines: listRoutines() });
+      scheduleNeeds();
+      return json(res, 200, { routine });
+    } catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  m = p.match(/^\/api\/routines\/([^/]+)$/);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    if (req.method === "GET") {
+      const routine = getRoutine(id);
+      return routine ? json(res, 200, { routine, history: routineHistory(id) }) : json(res, 404, { error: "routine not found" });
+    }
+    if (req.method === "PATCH" || req.method === "PUT") {
+      try {
+        const routine = updateRoutine(id, body);
+        broadcast({ kind: "routines", routines: listRoutines() });
+        scheduleNeeds();
+        return json(res, 200, { routine });
+      } catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+    }
+    if (req.method === "DELETE") {
+      try {
+        const out = removeRoutine(id);
+        broadcast({ kind: "routines", routines: listRoutines() });
+        scheduleNeeds();
+        return json(res, 200, out);
+      } catch (e) { return json(res, 404, { error: scrub(String(e?.message || e)) }); }
+    }
+  }
+  m = p.match(/^\/api\/routines\/([^/]+)\/(run|history)$/);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    if (m[2] === "history" && req.method === "GET") return json(res, 200, { history: routineHistory(id) });
+    if (m[2] === "run" && req.method === "POST") {
+      if (!getRoutine(id)) return json(res, 404, { error: "routine not found" });
+      runRoutineNow(id).catch((e) => log("routine run failed:", e?.message || e));
+      return json(res, 200, { started: true, id });
+    }
+  }
+
+  // ---- encrypted vault (desktop management; secret values are write-only)
+  if (p === "/api/vault" && req.method === "GET") {
+    return json(res, 200, { ...vaultStatus(), secrets: listSecrets(), audit: vaultAudit().slice(-30) });
+  }
+  if (p === "/api/vault" && req.method === "POST") {
+    try {
+      if (body.name && body.value != null) setSecret(body.name, String(body.value));
+      else if (body.name && body.value == null && body.action === "delete") removeSecret(body.name);
+      else return json(res, 400, { error: "name and value required" });
+      return json(res, 200, { ok: true, ...vaultStatus(), secrets: listSecrets() });
+    } catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  m = p.match(/^\/api\/vault\/([^/]+)$/);
+  if (m) {
+    const name = decodeURIComponent(m[1]);
+    if (req.method === "DELETE") {
+      try { removeSecret(name); return json(res, 200, { ok: true, ...vaultStatus(), secrets: listSecrets() }); }
+      catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+    }
+    if (req.method === "GET") {
+      const s = listSecrets().find((x) => x.name === name);
+      return s ? json(res, 200, { secret: s }) : json(res, 404, { error: "secret not found" });
+    }
+  }
+  if (p === "/api/vault/use" && req.method === "POST") {
+    try {
+      const out = await vaultUseSecret({ botId: body.botId, name: body.name, action: body.action, why: body.why });
+      return json(res, out?.ok === false ? 400 : 200, scrubDeep(out));
+    } catch (e) { return json(res, 400, { ok: false, error: scrub(String(e?.message || e)) }); }
+  }
+
+  // ---- mobile access management (desktop localhost)
+  if (p === "/api/mobile" && req.method === "GET") {
+    const ip = tailnetIp();
+    return json(res, 200, {
+      enabled: mobileEnabled(),
+      tailscaleIp: ip,
+      urls: ip ? [`http://${ip}:${PORT}/m/`] : [],
+      sessions: mobileSessions(),
+      pairing: activeMobilePairing(),
+      listening: !!tailnetServer,
+    });
+  }
+  if (p === "/api/mobile/enable" && req.method === "POST") {
+    const on = setMobileEnabled(body.enabled !== false);
+    syncTailnetListener(on);
+    return json(res, 200, { ok: true, enabled: on, tailscaleIp: tailnetIp(), listening: !!tailnetServer });
+  }
+  if (p === "/api/mobile/pair" && req.method === "POST") {
+    try {
+      const ip = tailnetIp();
+      const baseUrl = body.baseUrl || (ip ? `http://${ip}:${PORT}` : `http://127.0.0.1:${PORT}`);
+      const out = pairMobile({ label: body.label || "Mobile device", ttlMs: body.ttlMs, baseUrl });
+      return json(res, 200, out);
+    } catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  if (p === "/api/mobile/exchange" && req.method === "POST") {
+    try { return json(res, 200, { ...exchangeMobile(body.code, String(req.socket.remoteAddress || "global")), ok: true }); }
+    catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)), code: e.code || "ERROR" }); }
+  }
+  if (p === "/api/mobile/revoke" && req.method === "POST") {
+    if (body.all === true) return json(res, 200, { ok: true, revoked: revokeAllMobile() });
+    const ok = revokeMobile(body.id);
+    return json(res, ok ? 200 : 404, { ok, id: body.id || null });
+  }
+
+  // ---- desktop send/stop aliases (used by mobile fallback & scripts)
+  if (p === "/api/send" && req.method === "POST") {
+    try { return json(res, 200, sendMessageDelivery({ ...body, source: body.source || "chat" })); }
+    catch (e) { return json(res, e.status || 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  if (p === "/api/stop" && req.method === "POST") {
+    const botId = body.botId || body.id;
+    if (!botId) return json(res, 400, { error: "botId required" });
+    return json(res, 200, await stopBot(botId));
+  }
+
   // ---- bots
   if (p === "/api/bots" && req.method === "GET") return json(res, 200, { bots: store.listBots().map(decorate) });
   if (p === "/api/bots" && req.method === "POST") {
@@ -273,7 +854,7 @@ async function api(req, res, url) {
     broadcast({ kind: "bots-changed" });
     return json(res, 200, { bot: decorate(store.getBot(bot.id)) });
   }
-  let m = p.match(/^\/api\/bots\/([^/]+)$/);
+  m = p.match(/^\/api\/bots\/([^/]+)$/);
   if (m) {
     const botId = m[1];
     if (req.method === "GET") return json(res, 200, { bot: decorate(store.getBot(botId)), soul: store.readSoul(botId), memory: store.readMemory(botId) });
@@ -558,12 +1139,16 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
   ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
+  ".txt": "text/plain; charset=utf-8",
 };
 async function staticFile(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === "/") rel = "/index.html";
+  if (rel === "/m") { res.writeHead(302, { location: "/m/" }); return res.end(); }
   let abs = path.join(UI_DIR, rel);
   if (!abs.startsWith(UI_DIR)) return json(res, 400, { error: "bad path" });
+  if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) abs = path.join(abs, "index.html");
   if (!fs.existsSync(abs)) {
     // data images (screenshots, lane tests) are served from data/ — and a missing
     // one must 404, never fall back to index.html (that is how images silently break).
@@ -599,9 +1184,67 @@ globalThis.__botwsStatus = () => {
   return out;
 };
 
+function reconcileDeliveriesOnBoot() {
+  try {
+    deliveryStore.load();
+    for (const rec of deliveryStore.list()) {
+      if (rec.state === "sending") {
+        const conv = rec.conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
+        const has = hasUserDeliveryEcho(rec.botId, conv, rec.id);
+        const out = reconcileRecord(rec, has);
+        try {
+          if (out.record.state === "accepted") {
+            deliveryStore.transition(rec.id, "accepted", { acceptedAt: out.record.acceptedAt || new Date().toISOString() }, rec.botId);
+          } else {
+            deliveryStore.transition(rec.id, "pending", {}, rec.botId);
+            dispatchDelivery(rec.id).catch(() => {});
+          }
+        } catch (e) { log("delivery reconcile failed:", rec.id, e?.message || e); }
+      } else if (rec.state === "pending" && !rec.dismissed) {
+        dispatchDelivery(rec.id).catch(() => {});
+      }
+    }
+  } catch (e) { log("delivery boot reconcile error:", e?.message || e); }
+}
+
+function setupRoutines() {
+  setRoutineNotifier((ev) => { broadcast(scrubDeep(ev)); scheduleNeeds(); });
+  setRoutineRunner(async (routine, ctx) => {
+    if (!routine.botId) return { ok: false, summary: "routine has no bot" };
+    if (!store.getBot(routine.botId)) return { ok: false, summary: `no such bot: ${routine.botId}` };
+    const conv = `routine_${routine.id}`;
+    const { record, duplicate } = deliveryStore.create({
+      id: ctx.deliveryId,
+      botId: routine.botId,
+      conversationId: conv,
+      text: routine.prompt,
+      source: "routine",
+    });
+    if (duplicate) {
+      if (record.state === "replied" || record.state === "accepted" || record.state === "sending") return { ok: true, summary: "already delivered" };
+      if (record.state === "failed") return { ok: false, summary: record.error || "delivery failed" };
+    }
+    const onAbort = () => { stopBot(routine.botId).catch(() => {}); };
+    if (ctx.signal) ctx.signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      const r = await dispatchDelivery(record.id);
+      if (ctx.signal?.aborted) return { ok: false, summary: "routine timed out" };
+      if (!r.ok) return { ok: false, summary: r.error || "send failed" };
+      return { ok: true, summary: r.reply || "sent" };
+    } finally {
+      if (ctx.signal) ctx.signal.removeEventListener("abort", onAbort);
+    }
+  });
+  startScheduler();
+}
+
 server.listen(PORT, "127.0.0.1", () => {
   log(`Bot Workstation core on http://127.0.0.1:${PORT}`);
   ensure(path.join(DATA, "bots"));
+  try { seedNeedsState({ dataDir: DATA, bots: store.listBots() }); } catch (e) { log("needs seed skipped:", e?.message || e); }
+  reconcileDeliveriesOnBoot();
+  try { setupRoutines(); } catch (e) { log("scheduler start failed:", e?.message || e); }
+  syncTailnetListener(mobileEnabled());
   // Broadcast desktop lock/queue changes so the Computer pane can show the visible
   // lock ("who is driving, who is waiting") without polling from the browser.
   let lastLock = "";
@@ -618,6 +1261,8 @@ server.listen(PORT, "127.0.0.1", () => {
 });
 
 function shutdown() {
+  try { stopScheduler(); } catch {}
+  try { tailnetServer?.close(); } catch {}
   for (const inst of instances.values()) inst?.dispose?.().catch?.(() => {});
   process.exit(0);
 }

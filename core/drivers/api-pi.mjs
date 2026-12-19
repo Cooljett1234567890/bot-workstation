@@ -36,10 +36,12 @@ export function create(ctx) {
     const env = piEnv(bot, paths);
     setStatus("starting");
     const guard = path.join(path.resolve(new URL("../..", import.meta.url).pathname), "core/extensions/isolation-guard.mjs");
+    const approvalGate = path.join(path.resolve(new URL("../..", import.meta.url).pathname), "core/extensions/approval-gate.mjs");
     const args = [
       "--mode",
       "rpc",
       "-e", guard,
+      "-e", approvalGate,
       "--agent-dir",
       paths.pi,
       "--session-dir",

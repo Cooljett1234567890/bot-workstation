@@ -98,11 +98,10 @@ export function createAcpClient({
       return;
     }
     if (msg.method === "session/request_permission") {
-      // auto-approve inside the bot's own workspace/scratch lanes, as T3 does with
-      // full-access runtime mode; everything here is the user's own machine.
-      // ACP RequestPermissionResponse shape: { outcome: { outcome: "selected", optionId } }.
-      // A bare { optionId } fails Hermes's validation and every edit auto-denies.
-      send({ jsonrpc: "2.0", id: msg.id, result: { outcome: { outcome: "selected", optionId: pickAllow(msg.params) } } });
+      askPermission(msg).catch((e) => {
+        log("approval request failed:", e?.message || e);
+        send({ jsonrpc: "2.0", id: msg.id, result: denyResult(msg.params) });
+      });
       return;
     }
     if (msg.method?.startsWith("fs/") || msg.method?.startsWith("terminal/")) {
@@ -114,6 +113,35 @@ export function createAcpClient({
     const opts = params?.options || [];
     const allow = opts.find((o) => /allow|approve|accept|yes/i.test(o.optionId + o.name)) || opts[0];
     return allow?.optionId || "allow";
+  }
+  function denyResult(params) {
+    const opts = params?.options || [];
+    const deny = opts.find((o) => /deny|reject|cancel|no/i.test(o.optionId + o.name));
+    if (deny?.optionId) return { outcome: { outcome: "selected", optionId: deny.optionId } };
+    return { outcome: { outcome: "cancelled" } };
+  }
+  async function askPermission(msg) {
+    const e = buildEnv();
+    const core = e.BOTWS_CORE || `http://127.0.0.1:${e.BOTWS_PORT || 7787}`;
+    const botId = e.BOTWS_BOT_ID || "";
+    const tc = msg.params?.toolCall || {};
+    const title = String(tc.title || tc.kind || tc.name || "tool action").slice(0, 200);
+    let detail = "";
+    try { detail = JSON.stringify(tc.rawInput ?? msg.params?.options ?? {}).slice(0, 1200); } catch {}
+    let decision = "deny";
+    try {
+      const res = await fetch(core + "/api/approvals/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botId, kind: tc.kind || "acp", tool: tc.kind || "acp", title, detail }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.decision === "allow") decision = "allow";
+    } catch {}
+    const result = decision === "allow"
+      ? { outcome: { outcome: "selected", optionId: pickAllow(msg.params) } }
+      : denyResult(msg.params);
+    send({ jsonrpc: "2.0", id: msg.id, result });
   }
 
   async function start() {

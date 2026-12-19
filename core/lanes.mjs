@@ -3,6 +3,7 @@
 // that is resolved from the user's existing key files at spawn time.
 import fs from "node:fs";
 import { readJson, writeText, ensure } from "./util.mjs";
+import { vaultLaneEnv } from "./vault.mjs";
 
 const HOME = process.env.HOME || "/home/jett";
 
@@ -16,6 +17,9 @@ export const BOT_LANE_FILE = "lane.env"; // per-bot file (mode 600) for keys the
 // Linear parsers, first hit wins. Values are read but never logged.
 function readKeyValueFiles() {
   const out = {};
+  try {
+    for (const [k, v] of Object.entries(vaultLaneEnv() || {})) if (v) out[k] = v;
+  } catch {}
   for (const f of LANE_FILES) {
     let txt = "";
     try {
@@ -46,6 +50,10 @@ export function keyAvailability() {
 export function resolveKeyEnv(name, botLanePath) {
   if (!name) return undefined;
   if (process.env[name]) return process.env[name];
+  try {
+    const v = vaultLaneEnv()?.[name];
+    if (v) return v;
+  } catch {}
   if (botLanePath) {
     const bot = readKeyValueFileSafe(botLanePath);
     if (bot[name]) return bot[name];
@@ -80,6 +88,7 @@ export const PRESETS = [
     models: [
       { id: "deepseek/deepseek-v4.1-flash-1214-free", name: "DeepSeek 1214 (free)" },
       { id: "deepseek/deepseek-v4.1-flash-1017-free", name: "DeepSeek 1017 (free)" },
+      { id: "moonshotai/kimi-k3.1-pro", name: "Kimi K3.1 Pro" },
     ],
   },
   {

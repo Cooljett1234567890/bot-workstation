@@ -237,6 +237,7 @@ export function createScheduler({ file, historyDir, runRoutine, now, setTimer, c
   const setT = setTimer || setTimeout;
   const clearT = clearTimer || clearTimeout;
   let runner = typeof runRoutine === "function" ? runRoutine : null;
+  let eventHook = typeof onEvent === "function" ? onEvent : null;
   let routines = [];
   let loaded = false;
   let timer = null;
@@ -248,8 +249,8 @@ export function createScheduler({ file, historyDir, runRoutine, now, setTimer, c
   const seen = new Set(); // routineId + ":" + deliveryId
 
   function emit(ev) {
-    if (typeof onEvent !== "function") return;
-    try { onEvent(ev); } catch {}
+    if (!eventHook) return;
+    try { eventHook(ev); } catch {}
   }
 
   function persist() {
@@ -634,15 +635,23 @@ export function createScheduler({ file, historyDir, runRoutine, now, setTimer, c
   function setRunner(fn) {
     runner = fn;
   }
+  function setEventHook(fn) {
+    eventHook = typeof fn === "function" ? fn : null;
+  }
 
-  return { file: routineFile, historyDir: histDir, init: load, start, stop, tick, list, get, create, update, remove, runNow, history, nextRun, setRunner };
+  return { file: routineFile, historyDir: histDir, init: load, start, stop, tick, list, get, create, update, remove, runNow, history, nextRun, setRunner, setEventHook };
 }
 
 let singleton = null;
 let singletonRunner = null;
+let singletonNotifier = null;
 export function setRoutineRunner(fn) {
   singletonRunner = fn;
   if (singleton) singleton.setRunner(fn);
+}
+export function setRoutineNotifier(fn) {
+  singletonNotifier = typeof fn === "function" ? fn : null;
+  if (singleton) singleton.setEventHook(singletonNotifier);
 }
 export function scheduler() {
   if (!singleton) singleton = createScheduler({ runRoutine: singletonRunner || undefined });
@@ -651,6 +660,7 @@ export function scheduler() {
 export function startScheduler() {
   const s = scheduler();
   if (singletonRunner) s.setRunner(singletonRunner);
+  if (singletonNotifier) s.setEventHook(singletonNotifier);
   s.start();
   return s;
 }
