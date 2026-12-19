@@ -65,11 +65,34 @@ const SECRET_PATTERNS = [
   /\bck_[A-Za-z0-9_-]{12,}/g,
   /\b(?:api[_-]?key|token|bearer|secret|password)\s*[:=]\s*\S+/gi,
 ];
+// Extra redactors (the vault registers one so live secret values never reach
+// logs, transcripts, WS frames or errors). Callbacks receive and return strings.
+const secretScrubbers = new Set();
+export function addSecretScrubber(fn) {
+  if (typeof fn === "function") secretScrubbers.add(fn);
+  return () => secretScrubbers.delete(fn);
+}
 export function scrub(s) {
   if (typeof s !== "string") s = String(s ?? "");
   let out = s;
   for (const re of SECRET_PATTERNS) out = out.replace(re, (m) => m.slice(0, 4) + "***");
+  for (const fn of secretScrubbers) {
+    try {
+      const next = fn(out);
+      if (typeof next === "string") out = next;
+    } catch {}
+  }
   return out;
+}
+export function scrubDeep(value) {
+  if (typeof value === "string") return scrub(value);
+  if (Array.isArray(value)) return value.map(scrubDeep);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = scrubDeep(v);
+    return out;
+  }
+  return value;
 }
 export function log(...args) {
   console.log(new Date().toISOString().slice(11, 19), scrub(args.join(" ")));
