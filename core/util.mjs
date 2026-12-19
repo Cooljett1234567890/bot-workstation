@@ -64,6 +64,7 @@ const SECRET_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{12,}/g,
   /\bck_[A-Za-z0-9_-]{12,}/g,
   /\b(?:api[_-]?key|token|bearer|secret|password)\s*[:=]\s*\S+/gi,
+  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{8,}/gi,
 ];
 // Extra redactors (the vault registers one so live secret values never reach
 // logs, transcripts, WS frames or errors). Callbacks receive and return strings.
