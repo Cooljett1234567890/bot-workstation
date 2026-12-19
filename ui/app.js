@@ -1368,6 +1368,8 @@ async function primeLanePreview() {
   // Only ever show a capture we have actually decoded — a broken <img> is worse
   // than the empty state, so we load it off-screen first and check naturalWidth.
   try {
+    const comp = await api("/api/computer");
+    if (!comp.preview) return;
     const url = "/media/lane-tests/obscura-test.png";
     const r = await fetch(url, { method: "HEAD" });
     if (!r.ok) return;

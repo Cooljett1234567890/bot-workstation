@@ -117,6 +117,7 @@ export async function computerStatus() {
   );
   return {
     lanes,
+    preview: fs.existsSync(path.join(DATA, "lane-tests", "obscura-test.png")),
     locks: { ...locks, desktop: dl, queue: dl?.queue || [] },
     rules: {
       desktop: "hypruse input is serialized: one bot drives the desktop at a time; others queue on a visible lock.",
