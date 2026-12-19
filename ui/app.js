@@ -1708,7 +1708,7 @@ function renderOnboard() {
         </button>
         <button class="ob-card" data-name="Inbox Triage" data-color="8" data-shape="cloud">
           <span class="ob-card-ico">${flatAvatar("cloud", "#e74898", 54)}</span>
-          <span class="ob-card-txt"><b>Inbox Triage</b><span>Sorts your email and drafts replies in your voice</span></span>
+          <span class="ob-card-txt"><b>Inbox Triage</b><span>Sorts your email and drafts replies for you</span></span>
         </button>
       </div>
     </section>

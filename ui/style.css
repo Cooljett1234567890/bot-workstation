@@ -1228,17 +1228,6 @@ body.ed-light .ed-chathead { position: relative; height: 36px; display: flex; al
 body.ed-light .ed-chat-av { width: 23px; height: 23px; display: inline-grid; place-items: center; flex: 0 0 23px; }
 body.ed-light .ed-chat-av svg { width: 23px; height: 23px; display: block; }
 body.ed-light .ed-chat-name { margin-left: 4px; font-size: 13.5px; font-weight: 600; color: #222; }
-body.ed-light .ed-voice {
-  position: absolute; right: 10px; top: 3px; width: 28px; height: 28px;
-  border-radius: 50%; border: 0; background: #f3f3f3; color: #4a4a4a;
-  display: grid; place-items: center; padding: 0;
-}
-body.ed-light .ed-tip {
-  position: absolute; left: 649px; top: 34px; width: 98px; height: 25px;
-  background: #fff; border: 1px solid #ededed; border-radius: 7px;
-  box-shadow: 0 2px 7px rgba(0,0,0,.09);
-  font-size: 12px; color: #4a4a4a; display: grid; place-items: center; z-index: 3;
-}
 body.ed-light .ed-date { text-align: center; font-size: 12px; color: #a3a3a3; margin-top: 16px; }
 body.ed-light .ed-thread { padding: 0 0 0 13px; }
 body.ed-light .ed-bubble {
@@ -1276,7 +1265,6 @@ body.ed-light .ed-composer {
 }
 body.ed-light .ed-add { width: 26px; height: 26px; border-radius: 50%; background: #f3f3f3; color: #7c7c7c; display: grid; place-items: center; flex: 0 0 26px; }
 body.ed-light .ed-ph { margin-left: 6px; font-size: 13.5px; color: #a6a6a6; flex: 1; }
-body.ed-light .ed-mic { width: 25px; height: 25px; border-radius: 50%; background: #0a0a0a; color: #fff; display: grid; place-items: center; flex: 0 0 25px; }
 body.ed-light .ed-right {
   position: relative; background: #fcfcfc; border-left: 1px solid #eeeeee;
   display: flex; flex-direction: column; align-items: center; min-width: 0; overflow: hidden;
@@ -1318,7 +1306,6 @@ body.ed-light .ed-chathead { padding-left: 12px; }
 body.ed-light .ed-chat-av { width: 18px; height: 18px; flex-basis: 18px; }
 body.ed-light .ed-chat-av svg { width: 18px; height: 18px; }
 body.ed-light .ed-chat-name { margin-left: 3px; font-size: 12.5px; letter-spacing: -.1px; }
-body.ed-light .ed-tip { left: 654px; top: 35px; width: 94px; height: 25px; font-size: 12px; }
 body.ed-light .ed-thread { padding-left: 13px; }
 body.ed-light .ed-bubble { font-size: 12.6px; line-height: 19px; padding: 6px 10px; margin-top: 11px; margin-left: 1px; border-radius: 16px; }
 body.ed-light .ed-ask { margin-top: 4px; padding: 8px 11px 10px; border-radius: 16px; }
