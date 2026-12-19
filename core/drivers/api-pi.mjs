@@ -23,6 +23,7 @@ export function create(ctx) {
   let currentConv = null;
   let status = "idle";
   let settleResolve = null;
+  let cancelTurn = null;
   let lastError = null;
 
   function setStatus(s, detail) {
@@ -148,8 +149,9 @@ export function create(ctx) {
         if (m.role === "assistant") {
           const textOut = contentToText(m.content);
           const id = streaming?.messageId || `m_${Date.now().toString(36)}`;
-          emit({ type: "message", message: { id, role: "assistant", text: textOut, at: new Date().toISOString(), usage: m.usage, model: m.model } });
-          if (currentConv) appendJsonl(path.join(paths.convos, `${currentConv}.jsonl`), { kind: "message", id, role: "assistant", text: textOut, at: new Date().toISOString() });
+          if (textOut.trim()) {
+            emit({ type: "message", message: { id, role: "assistant", text: textOut, at: new Date().toISOString(), usage: m.usage, model: m.model } });
+          }
           streaming = null;
         } else if (m.role === "toolResult") {
           // surfaced via tool_execution_end
@@ -212,28 +214,57 @@ export function create(ctx) {
     meta,
     async send({ conversationId, text, images }) {
       currentConv = conversationId || currentConv;
+      let cancelled = false;
+      const cancel = () => { cancelled = true; };
+      cancelTurn = cancel;
       await ensureProc();
+      if (cancelled) {
+        if (cancelTurn === cancel) cancelTurn = null;
+        setStatus("idle");
+        return { ok: false, cancelled: true, error: "stopped" };
+      }
       // reset the per-conversation session when the convo changes
       setStatus("working");
       const done = new Promise((res) => (settleResolve = res));
       const cmd = { type: "prompt", message: text };
       if (images?.length) cmd.images = images;
-      const r = await command(cmd, 20000);
-      if (!r.success) {
-        setStatus("error", r.error);
-        return { ok: false, error: r.error };
+      // pi may answer the prompt RPC only after the turn settles; race it against
+      // the settlement event so Stop can cancel immediately instead of waiting for
+      // a prompt response or a 20s command timeout.
+      const cmdP = command(cmd, 20000).then((r) => {
+        if (r && r.success === false) return { failed: r };
+        return new Promise(() => {}); // success ack: keep waiting for agent_settled
+      });
+      const settled = await Promise.race([
+        done,
+        cmdP,
+        sleep(15 * 60 * 1000).then(() => ({ aborted: false, timeout: true })),
+      ]);
+      if (cancelTurn === cancel) cancelTurn = null;
+      if (settled.failed) {
+        const error = settled.failed.error || "prompt failed";
+        setStatus("error", error);
+        return { ok: false, error };
       }
-      // wait for agent_settled (bounded: long tool runs are legitimate)
-      const settled = await Promise.race([done, sleep(15 * 60 * 1000).then(() => ({ aborted: false, timeout: true }))]);
-      return { ok: !settled.timeout, timeout: !!settled.timeout };
+      if (settled.aborted || cancelled) return { ok: false, cancelled: true, error: "stopped" };
+      if (settled.timeout) return { ok: false, timeout: true, error: "turn timed out" };
+      return { ok: true };
     },
     async steer(t) {
       if (!proc) return { ok: false };
       return command({ type: "steer", message: t }, 10000);
     },
     async stop() {
-      if (!proc) return { ok: true };
-      return command({ type: "abort" }, 10000);
+      try { cancelTurn?.(); } catch {}
+      if (!proc) {
+        if (settleResolve) { const r = settleResolve; settleResolve = null; r({ aborted: true }); }
+        setStatus("idle");
+        return { ok: true };
+      }
+      const r = await command({ type: "abort" }, 2000);
+      if (settleResolve) { const done = settleResolve; settleResolve = null; done({ aborted: true }); }
+      setStatus("idle");
+      return r && r.success === false ? r : { ok: true, ...(r || {}) };
     },
     async setModel(model) {
       const { lane } = modelParts({ ...bot, model });

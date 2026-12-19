@@ -286,10 +286,11 @@ export function createScheduler({ file, historyDir, runRoutine, now, setTimer, c
   function appendHistory(id, entry) {
     ensure(histDir);
     try { fs.chmodSync(histDir, 0o700); } catch {}
+    const arr = loadHistory(id);
     const clean = JSON.parse(JSON.stringify(entry, (k, v) => (typeof v === "string" ? scrub(v) : v)));
     fs.appendFileSync(histFile(id), JSON.stringify(clean) + "\n", { mode: 0o600 });
     try { fs.chmodSync(histFile(id), 0o600); } catch {}
-    loadHistory(id).push(clean);
+    arr.push(clean);
     if (clean.deliveryId) seen.add(`${id}:${clean.deliveryId}`);
     return clean;
   }

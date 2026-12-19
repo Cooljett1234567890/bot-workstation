@@ -169,7 +169,7 @@ async function dispatchDelivery(id) {
   try {
     const r = await sendToBot(rec.botId, rec.text, { conversationId: conv, deliveryId: id, quiet: alreadyEchoed });
     if (!r.ok) {
-      try { deliveryStore.markFailed(id, r.error || "send failed"); } catch {}
+      try { deliveryStore.markFailed(id, r.cancelled ? "stopped" : (r.error || "send failed")); } catch {}
       scheduleNeeds();
       return { ok: false, error: r.error || "send failed", cancelled: !!r.cancelled, delivery: deliveryStore.get(id) };
     }
@@ -226,7 +226,7 @@ function dismissDeliveryRecord(id, botId) {
 async function stopBot(botId) {
   clearQueue(botId);
   for (const rec of deliveryStore.list({ botId })) {
-    if (rec.state === "pending") { try { deliveryStore.markFailed(rec.id, "stopped"); } catch {} }
+    if (rec.state === "pending" || rec.state === "sending") { try { deliveryStore.markFailed(rec.id, "stopped"); } catch {} }
   }
   const inst = instances.get(botId);
   if (inst?.stop) { try { await inst.stop(); } catch {} }
@@ -795,7 +795,8 @@ async function api(req, res, url) {
   }
   if (p === "/api/vault/use" && req.method === "POST") {
     try {
-      const out = await vaultUseSecret({ botId: body.botId, name: body.name, action: body.action, why: body.why });
+      const bot = body.botId ? store.getBot(body.botId) : null;
+      const out = await vaultUseSecret({ botId: body.botId, bot, name: body.name, action: body.action, why: body.why });
       return json(res, out?.ok === false ? 400 : 200, scrubDeep(out));
     } catch (e) { return json(res, 400, { ok: false, error: scrub(String(e?.message || e)) }); }
   }

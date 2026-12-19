@@ -219,6 +219,7 @@ export function buildNeeds({
       botId: a.botId,
       botName: botName(a.botId),
       title: scrub(String(a.title || "Approval needed")).slice(0, 200),
+      tool: a.tool || "",
       detail: scrub(String(a.detail || "")).slice(0, 800),
       at: a.createdAt,
       expiresAt: a.expiresAt || null,
