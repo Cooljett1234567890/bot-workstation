@@ -11,6 +11,8 @@ export const LANES = {
   chrome: { label: "Chrome", tool: "chrome-devtools-mcp", color: "#e0af68" },
 };
 
+const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
+const CHROME_MCP_BIN = path.join(ROOT, "node_modules/.bin/chrome-devtools-mcp");
 const LOCKS_FILE = path.join(DATA, "locks.json");
 export const DESKTOP_LOCK_FILE = path.join(DATA, "computer.lock");
 const DESKTOP_HEALTH_FILE = path.join(DATA, "computer-health.json");
@@ -132,14 +134,19 @@ function run(cmd, args) {
 
 export async function hasTool(id) {
   if (id === "hypruse") return true; // runs via uvx
-  const r = await run("sh", ["-c", `command -v ${id === "chrome" ? "chromium" : id}`]);
+  if (id === "chrome") return fs.existsSync(CHROME_MCP_BIN) && (await run("sh", ["-c", "command -v chromium || command -v google-chrome || command -v chrome"])).ok;
+  const r = await run("sh", ["-c", `command -v ${id}`]);
   return r.ok;
 }
 export async function toolVersion(id) {
   try {
     if (id === "hypruse") return (await run("uvx", ["hypruse", "--version"])).out.split("\n")[0];
     if (id === "obscura") return (await run("obscura", ["--version"])).out;
-    if (id === "chrome") return (await run("sh", ["-c", "chromium --version"])).out;
+    if (id === "chrome") {
+      const mcp = await run(CHROME_MCP_BIN, ["--version"]);
+      const browser = await run("sh", ["-c", "chromium --version || google-chrome --version"]);
+      return [mcp.ok ? `chrome-devtools-mcp ${mcp.out}` : null, browser.ok ? browser.out : null].filter(Boolean).join(" · ");
+    }
   } catch {}
   return null;
 }

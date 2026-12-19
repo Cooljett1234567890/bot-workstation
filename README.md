@@ -111,8 +111,7 @@ when the shell binary is not built.
 - Never commit `.env`, keys, tokens, emails or `data/` (gitignored).
 - Council email settings are read in place from `~/.config/council/email_council.json`
   (mode 600); the app never copies or logs them. Logs pass through `scrub()`.
-- Free model lanes only; nothing installed beyond hypruse / Obscura /
-  chrome-devtools-mcp conventions.
+- Free model lanes only; `chrome-devtools-mcp` is installed locally (`npm install`) and wired into every bot that leaves the Chrome lane on.
 
 ## Checks
 

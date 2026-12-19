@@ -5,6 +5,14 @@ import fs from "node:fs";
 import { ensure } from "./util.mjs";
 
 const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
+const CHROME_MCP_BIN = path.join(ROOT, "node_modules/.bin/chrome-devtools-mcp");
+
+// Use the repo-installed chrome-devtools-mcp; fall back to npx only if node_modules
+// has not been installed yet.
+function chromeMcp() {
+  if (fs.existsSync(CHROME_MCP_BIN)) return { command: CHROME_MCP_BIN, args: ["--autoConnect"] };
+  return { command: "npx", args: ["-y", "chrome-devtools-mcp@latest", "--autoConnect"] };
+}
 
 export const APP_MCPS = {
   hypruse: {
@@ -22,8 +30,7 @@ export const APP_MCPS = {
   chrome: {
     label: "Chrome DevTools (backup)",
     kind: "browser",
-    command: "npx",
-    args: ["-y", "chrome-devtools-mcp@latest", "--autoConnect"],
+    ...chromeMcp(),
   },
   botnet: {
     label: "Bot network",
@@ -65,8 +72,7 @@ export function wiringFor(bot, paths) {
   }
   if (c.chrome !== false) {
     servers["chrome-devtools"] = {
-      command: "npx",
-      args: ["-y", "chrome-devtools-mcp@latest", "--autoConnect"],
+      ...chromeMcp(),
       description:
         "Backup browser lane on Jett's real Chromium: pages Obscura cannot render, logins, uploads, dialogs, multi-tab, real DevTools. Say when you fall back and why.",
     };
@@ -94,14 +100,10 @@ export function acpServersFor(bot, paths) {
 }
 
 export function installedCheck() {
-  const out = {};
-  const which = (b) => {
-    try {
-      const { execFileSync } = require("node:child_process");
-      return execFileSync("sh", ["-c", `command -v ${b}`]).toString().trim();
-    } catch {
-      return null;
-    }
+  return {
+    chrome: {
+      installed: fs.existsSync(CHROME_MCP_BIN),
+      command: fs.existsSync(CHROME_MCP_BIN) ? CHROME_MCP_BIN : null,
+    },
   };
-  return out;
 }

@@ -143,7 +143,7 @@ prior scores, or round number to seats.
 |---|---|
 | **hypruse** | Not on PATH but runnable via `uvx hypruse` **0.16.1**. Used today by the T3 adapters (`HYPRUSE_BACKGROUND=1`, `launch --background --workspace 98`, `screenshot --window`, `pointer click`, `keyboard type/key --window`, `desktop`). |
 | **Obscura** | Installed `~/.local/bin/obscura` **0.2.9** (+`obscura-worker`). Subcommands: `serve`, `fetch`, `scrape`, `mcp`, `identity`. `obscura mcp --stealth`; per-bot isolation via `--storage-dir` / `--identity NAME`; `--allow-private-network` for localhost. |
-| **chrome-devtools-mcp** | **Missing.** To install from Google's official package (`npx chrome-devtools-mcp` / npm). Chrome binary is `chromium` (`/usr/bin/chromium`); no `google-chrome`, so `--autoConnect` must point at Chromium's DevTools endpoint or Chrome must be installed — to verify in Phase 2. |
+| **chrome-devtools-mcp** | Installed in-project (`chrome-devtools-mcp` 1.17.0, `node_modules/.bin/chrome-devtools-mcp`; MCP initialize verified). Wired per-bot as `chrome-devtools` with `--autoConnect`; browser is Chromium (`/usr/bin/chromium`), so it needs Chromium started with `--remote-debugging-port=9222` (no `google-chrome` on this box). |
 | Playwright | `@playwright/cli` is globally installed but **must not be used** (user hates it). |
 
 ## Available CLI harnesses

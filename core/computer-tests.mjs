@@ -41,17 +41,24 @@ export async function testObscura(opts = {}) {
 
 export async function testChrome() {
   const t0 = Date.now();
+  const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
+  const mcpBin = path.join(ROOT, "node_modules/.bin/chrome-devtools-mcp");
+  if (!fs.existsSync(mcpBin)) {
+    return { ok: false, ms: Date.now() - t0, detail: "chrome-devtools-mcp not installed (run npm install)", needs: "npm install" };
+  }
+  const mcp = await run(mcpBin, ["--version"]);
+  if (!mcp.ok) return { ok: false, ms: Date.now() - t0, detail: `chrome-devtools-mcp failed to start: ${mcp.err || mcp.out}`, needs: "reinstall chrome-devtools-mcp" };
   // chrome-devtools-mcp --autoConnect needs a DevTools endpoint; probe Chromium first.
   const has = await run("sh", ["-c", "command -v chromium || command -v google-chrome || command -v chrome"]);
-  if (!has.ok) return { ok: false, ms: Date.now() - t0, detail: "no Chromium/Chrome binary found" };
+  if (!has.ok) return { ok: false, ms: Date.now() - t0, detail: "no Chromium/Chrome binary found", needs: "install Chromium/Chrome" };
   const listing = await run("sh", ["-c", "curl -s --max-time 3 http://127.0.0.1:9222/json/version"]);
   const attached = listing.ok && /Browser/.test(listing.out);
   return {
     ok: attached,
     ms: Date.now() - t0,
     detail: attached
-      ? "Chromium DevTools reachable on 9222"
-      : "Chromium installed but no DevTools endpoint on 9222 (--autoConnect needs the browser started with --remote-debugging-port)",
-    needs: attached ? null : "start Chromium with --remote-debugging-port=9222, or let the app launch it",
+      ? `chrome-devtools-mcp ${mcp.out} · Chromium DevTools reachable on 9222`
+      : `chrome-devtools-mcp ${mcp.out} installed; Chromium has no DevTools endpoint on 9222 (--autoConnect needs --remote-debugging-port)`,
+    needs: attached ? null : "start Chromium with --remote-debugging-port=9222",
   };
 }
