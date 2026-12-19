@@ -4,14 +4,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { execFile } from "node:child_process";
+import net from "node:net";
+import { execFile, spawn } from "node:child_process";
 
 export const meta = {
   id: "deepai",
   label: "DeepAI (local RPC)",
   kind: "adapter",
   description: "Drives the DeepAI Code desktop app's local server over its WebSocket RPC with Jett's scoped session token.",
-  requires: "DeepAI Code desktop app running (its bundled server, usually 127.0.0.1:3773/3774) and the scoped session token",
+  requires: "DeepAI Code data dir (~/.deepai-code); auto-starts the bundled server headlessly if the desktop app is closed",
   acceptsModel: true,
 };
 
@@ -20,10 +21,13 @@ const ADAPTER_DIR = path.join(HOME, ".local/share/t3-adapters");
 const TOKEN_FILE = path.join(ADAPTER_DIR, ".deepai-session-token");
 const MODELS_CACHE = path.join(ADAPTER_DIR, ".deepai-models-cache.json");
 const RUNTIME_FILE = path.join(HOME, ".deepai-code/userdata/server-runtime.json");
-export const DEFAULT_MODEL = "deepai/gpt-6.3-astra";
+export const DEFAULT_MODEL = "deepai/glm-5.3-flash";
 const PROMPT_TIMEOUT = 900 * 1000;
 
 export const FALLBACK_MODELS = [
+  ["deepai/glm-5.3-flash", "GLM 5.3 Flash"],
+  ["deepai/qwen-4-35b-a3b", "Qwen 4 35B A3B"],
+  ["deepai/minimax-m3.1-flash", "MiniMax M3.1 Flash"],
   ["deepai/gpt-6.3-astra", "GPT-6.3 Astra"],
   ["deepai/gemini-4-neon", "Gemini 4 Neon"],
   ["deepai/claude-opus-5-5", "Claude Opus 5.5"],
@@ -38,7 +42,6 @@ export const FALLBACK_MODELS = [
   ["deepai/kimi-k3", "Kimi K3"],
   ["deepai/glm-5.4", "GLM 5.4"],
   ["deepai/glm-5.3", "GLM 5.3"],
-  ["deepai/glm-5.3-flash", "GLM 5.3 Flash"],
   ["deepai/minimax-m4", "MiniMax M4"],
   ["deepai/minimax-m3.1-flash", "MiniMax M3.1 Flash"],
   ["deepai/minimax-m3", "MiniMax M3"],
@@ -95,16 +98,93 @@ function remintToken() {
   });
 }
 
+function pidAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
 function serverAddr() {
+  let d = null;
+  try { d = JSON.parse(fs.readFileSync(RUNTIME_FILE, "utf8")); } catch {}
+  const host = d?.host || "127.0.0.1";
+  // Trust server-runtime.json only while its owning process is alive; otherwise a
+  // stale file can point at a dead port. DeepAI uses 3774 when T3 Code owns 3773.
+  if (d?.port && (!d.pid || pidAlive(d.pid))) return { host, port: Number(d.port) || 3774 };
+  return { host, port: 3774 };
+}
+
+function probeTcp(host, port, timeout = 1500) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host, port });
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { sock.destroy(); } catch {}
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeout);
+    sock.once("connect", () => finish(true));
+    sock.once("error", () => finish(false));
+  });
+}
+
+async function probeHttpReady(host, port) {
   try {
-    const d = JSON.parse(fs.readFileSync(RUNTIME_FILE, "utf8"));
-    return { host: d.host || "127.0.0.1", port: Number(d.port) || 3773 };
+    const tok = readToken();
+    const res = await fetch(`http://${host}:${port}/api/projects`, {
+      headers: tok ? { Authorization: "Bearer " + tok } : {},
+      signal: AbortSignal.timeout(2500),
+    });
+    await res.arrayBuffer().catch(() => {});
+    return res.status < 500;
   } catch {
-    return { host: "127.0.0.1", port: 3773 };
+    return false;
   }
 }
 
+let ensurePromise = null;
+async function ensureServer() {
+  if (ensurePromise) return ensurePromise;
+  ensurePromise = (async () => {
+    const { host, port } = serverAddr();
+    if (await probeHttpReady(host, port)) return;
+    if (!(await probeTcp(host, port))) {
+      const bin = "deepai";
+      const base = path.join(HOME, ".deepai-code");
+      if (!fs.existsSync(base)) {
+        throw new Error(`DeepAI desktop app server not reachable at ${host}:${port} and ${base} is missing. Open DeepAI Code once to set it up.`);
+      }
+      // The desktop app is closed: start its bundled server headlessly against the same
+      // account/data dir. stdout/stderr are discarded because `serve` prints a pairing token.
+      let spawnErr = null;
+      try {
+        const child = spawn(bin, ["serve", "--mode", "desktop", "--host", host, "--port", String(port), "--no-browser", "--log-level", "error"], {
+          env: { ...process.env, T3CODE_HOME: base },
+          cwd: HOME,
+          stdio: "ignore",
+          detached: true,
+        });
+        child.on("error", (e) => { spawnErr = e; });
+        child.unref();
+      } catch (e) {
+        throw new Error(`DeepAI server not reachable at ${host}:${port} and headless start failed: ${e.message}`);
+      }
+      if (spawnErr) throw new Error(`DeepAI server not reachable at ${host}:${port} and headless start failed: ${spawnErr.message}`);
+    }
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 500));
+      if (await probeHttpReady(host, port)) return;
+    }
+    throw new Error(`DeepAI desktop app server not reachable at ${host}:${port} (headless start timed out). Open DeepAI Code and retry.`);
+  })().finally(() => { ensurePromise = null; });
+  return ensurePromise;
+}
+
 async function httpJson(p, method = "GET", data = null, retry = true) {
+  await ensureServer();
   const { host, port } = serverAddr();
   let tok = readToken();
   if (!tok) tok = await remintToken();
@@ -310,6 +390,21 @@ async function resolveProject(rpc, cwd, log = () => {}) {
   return projects[0]?.id || null;
 }
 
+function failureDetail(projection) {
+  const pr = projection?.projection || projection || {};
+  const candidates = [];
+  for (const v of pr.visibleTurnItems || []) candidates.push(v?.item);
+  for (const it of pr.items || []) candidates.push(it);
+  for (const m of pr.messages || []) candidates.push(m);
+  for (const r of pr.runs || []) candidates.push(r);
+  for (const c of candidates) {
+    const f = c?.failure || c?.error;
+    const msg = typeof f === "string" ? f : f?.message;
+    if (msg) return String(msg).slice(0, 600);
+  }
+  return null;
+}
+
 async function runPrompt(sess, prompt, onDelta, log = () => {}) {
   const rpc = await openRpc();
   try {
@@ -469,7 +564,10 @@ async function runPrompt(sess, prompt, onDelta, log = () => {}) {
     if (!runDone) {
       final += `\n(deepai: timed out after ${PROMPT_TIMEOUT / 1000}s; thread ${sess.threadId} may still be running in DeepAI)`;
     } else if (runStatus && runStatus !== "completed" && !final) {
-      final = `(deepai: run ${runStatus}; thread ${sess.threadId})`;
+      const detail = failureDetail(lastProjection);
+      final = detail
+        ? `(deepai: run ${runStatus}: ${detail})`
+        : `(deepai: run ${runStatus}; thread ${sess.threadId})`;
     }
     return final || "(deepai: empty reply)";
   } finally {

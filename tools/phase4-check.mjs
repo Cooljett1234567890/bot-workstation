@@ -256,7 +256,7 @@ try {
   {
     const created = await api("/api/bots", {
       method: "POST",
-      body: { name: `Phase4 DeepAI ${token()}`, type: "deepai", model: "deepai/gpt-6.3-astra" },
+      body: { name: `Phase4 DeepAI ${token()}`, type: "deepai", model: "deepai/glm-5.3-flash" },
     });
     const bot = created.bot;
     cleanup.bots.push(bot.id);
@@ -273,7 +273,7 @@ try {
       timeoutMs: 180000,
     });
     check(
-      "DeepAI live prompt/reply through the native WebSocket RPC",
+      "DeepAI live prompt/reply through the native WebSocket RPC (free model)",
       r.ok === true && /DEEP4OK/.test(r.reply || "") && r.ms > 0,
       `ok=${r.ok} ms=${r.ms} reply=${JSON.stringify((r.reply || "").slice(0, 200))} error=${r.error}`
     );

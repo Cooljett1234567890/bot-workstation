@@ -1931,7 +1931,7 @@ async function createFromWizard() {
       WIZ.adapter === "capy"
         ? "particle/particle-1"
         : WIZ.adapter === "deepai"
-          ? "deepai/gpt-6.3-astra"
+          ? "deepai/glm-5.3-flash"
           : WIZ.adapter === "freebuff"
             ? "deepseek-v4.1-flash-fast"
             : "auto/coding:free";
