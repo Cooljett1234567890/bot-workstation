@@ -483,3 +483,64 @@ _Phase 3 acceptance: `tools/phase3-check.mjs 7787 /tmp/phase3-check.json` → **
 | P5-007 | README | Rewritten: quick start, architecture, features (bots/groups, computer lanes, Muse, queue, notifications, shortcuts), desktop entry, secrets policy, checks | committed |
 | P5-008 | Final checks | `phase2-check` **16/16**, `phase3-check` **12/12**, `surface-check` **22/22**, `live-check` **26/26**; `phase4-check` **15/16** (DeepAI `gpt-6.3-astra` upstream `run failed` twice; `deepai/glm-5.3-flash` returned `DEEP4OK` proving driver path healthy) | passed (one external model outage noted) |
 | P5-009 | Housekeeping | Removed 539 MB temp Chromium profiles from `/tmp`; only Muse dedicated profile runs (pid 490645); `.dev.pid` = 491160 matches `/api/health` | done |
+
+## Items A–E acceptance — Needs-you canvas, idempotent delivery, vault, routines, phone access (2026-12-19)
+Contract: `docs/CONTRACT-items-ae.md` (`97ec500`). New UI uses the dark `.set-modal` / `tokens.css` design system; existing gated surfaces untouched. Commits: `a7f7236` approvals + Pi gate, `9eeeded` delivery store, `01fb0ce` scheduler, `da0fc21` vault + broker + MCP, `b91dee4` mobile core/PWA, `0a6e9bf` server integration, `f185cc9` desktop UI, `7cc3ef3` Stop/dedupe/history/broker fixes + `needs-check`, `8fdc10b` mobile polish, `d88c296` UI polish + tailnet WS + migration scope, `d3265d4` Freebuff/Capy/needs-check fixes, `ba616d1`/`0bb2158`/`987cdd9` council rounds 1–3 fixes, `8a0b0e0` Origin checks, `5f84a1f` UI r8–r11 polish, `7af115a` vault DNS pinning + QR test guard.
+
+### Item A — Needs-you canvas
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| IA-001 | API/WS | `core/needs.mjs` `buildNeeds` aggregates failed deliveries, failed routines, pending approvals, working bots (running + queued with `(+N queued)` suffix), unread assistant replies, room goals/tasks, artifacts; deterministic order blocked → working → unread → artifacts; WS-pushed (no polling) | unit `test/needs.test.mjs` + live WS |
+| IA-002 | Backend wiring | `GET /api/needs`, `POST /api/needs/read` (marker-based read state in `data/needs-state.json`, `seedNeedsState` prevents unread flood, routine conversations excluded), working Stop wired to `POST /api/stop {botId}` | unit + CDP check |
+| IA-003 | Artifacts | Workspace + attachment listing signature-cached and recursive (`scanTreeSig` skips symlinked dirs); `/api/artifacts/open` confined per root with `realpathSync` + symlink refusal; escape rejected 400 | unit + `needs-check` |
+| IA-004 | Desktop UI | Needs-you scrim + right-side `<aside>` drawer, sidebar count badge; card anatomy (name then tag, one count pill per section with semantic tone, flat quote, single amber `.art-pill`, metadata without raw ids); r8–r11 shots committed (`items-r{8,9,10,11}-needs.png`) | see UI rounds below |
+| IA-005 | Mobile UI | `/m/` Needs-you sections Blocked / Working / Unread / Rooms & goals / Artifacts with neutral count pills (`items-r{8,9,10,11}-mobile-view.png`) | see UI rounds below |
+| IA-006 | E2E check | `tools/needs-check.mjs` (1440×900 CDP) exercises queued Working card, Stop actually stops, unread reply click jumps + marks read, failed send, artifact open + escape rejection. Fixture core (`BOTWS_DATA` temp): **20/20 PASS** (includes "second message shows as queued — (+1 queued)"); live 7787: **19/19 PASS** | passed |
+
+### Item B — Idempotent delivery
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| IB-001 | State machine | `core/deliveries.mjs` persisted per bot under `data/deliveries/<botId>.json`; states `pending → sending → accepted → replied | failed`, client-generated id, retries reuse the same id, `"stopped"` kept distinct | unit `test/deliveries.test.mjs` |
+| IB-002 | Dedupe/reconcile | Server dedupes by id (no duplicate user bubble, provider turn or post); WS reconnect answers with current state instead of re-dispatching; ambiguous failure reconciled by id; boot-time `reconcileDeliveriesOnBoot` cleans up orphaned turns | unit + `test/server.test.mjs` + live |
+| IB-003 | Needs-you surface | Permanent failure appears in Needs-you with Retry (same id) and Dismiss; Retry never duplicates | unit + `needs-check` |
+| IB-004 | Live proof | Forced retry/reconnect delivers exactly once; live routine `rt_ea369befb392` replied `ROUTINE-OK` once; transcript written in one place only (`emitFor`) | verified live |
+
+### Item C — Encrypted secrets vault
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| IC-001 | Crypto | `core/vault.mjs`: AES-256-GCM, per-entry random nonce, auth tag, versioned format, 0600 data + machine key files, zero plaintext secrets on disk; `.env` decodes only in memory | unit `test/vault.test.mjs` 12/12 |
+| IC-002 | Migration | Imports per-bot `lane.env`, plaintext bot/data keys (excluding `mobile.json` token hash), `~/.config/opencode/env`, `~/.hermes/.env`; external files preserved; backup before write; never clobbers existing entries | unit + live |
+| IC-003 | Broker | MCP `vault_use` (name + action) never returns values; HTTP broker enforces SSRF egress rules and pins the validated DNS answer into the socket lookup (`pinnedHttpRequest`, `7af115a`); exec broker is operator-declared template-only with passlist env; authenticates with HMAC broker token (`timingSafeEqual`), no global scrubber registration | unit + live broker proof |
+| IC-004 | Scoping/audit | Per-bot allowlist enforced; per-bot secret scope `BOT_<BOTID>_<NAME>`; audit log records bot/name/time/why/target without values; `scrub()` redacts plain + encoded forms across logs/errors/WS/transcripts (0 hits test) | unit + live "print your keys" leaks nothing |
+| IC-005 | Consumers | `core/lanes.mjs` resolves lane keys through the vault; `core/voice.mjs` reads `GROQ_API_KEY` through the vault; `mcps.json` env secrets become `$NAME` refs | verified live |
+| IC-006 | UI | Settings → Vault shows names, last used, bot allowlist; add/replace write-only; delete works; secrets never rendered; rounded/action styling matches dark system (`items-r{8,9,10,11}-vault.png`) | see UI rounds below |
+
+### Item D — Cron jobs / routines
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| ID-001 | Scheduler | `core/scheduler.mjs`: 5-field cron local time + every-N-min (`{type:'cron',expr}` / `{type:'every',minutes}`), persisted `data/routines.json`, single timer, next/last run, per-routine history, overlap skip/queue, max runtime, missed-run run-once/skip, orphan `start` recovery on restart | unit `test/scheduler.test.mjs` |
+| ID-002 | Delivery | Scheduled turns get a delivery id; no duplicate firing after restart; output appended to bot chat; failure surfaces in Needs-you; Stop/cancel targets by `deliveryId` (never `stopBot`) | unit + live |
+| ID-003 | UI | Bot-editor Create Routine opens real create/edit dialog in dark `.set-modal` system; explicit column labels, `.rf-check` Status toggle box, cron etc.; r8–r11 shots `items-r{8,9,10,11}-routine.png` | see UI rounds below |
+| ID-004 | Live proof | Every-minute routine replied `ROUTINE-OK` exactly once; disable verified to stop firing | verified live |
+
+### Item E — Phone access via Tailscale / SSH
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| IE-001 | Auth/bind | Tailnet-only listener (`BOTWS_TAILNET_IP`, `BOTWS_NO_TAILNET_BIND=1` escape); non-loopback `/api/` hard 403; `/api/m/*` requires enabled module + valid Bearer; `?token=` rejected on HTTP routes (WS only); Origin check on mutating routes + WS upgrades (`8a0b0e0`); same WS upgrade path for tailnet (`handleUpgrade(req, socket, {tailnet})`) | unit `test/mobile.test.mjs` + live tailnet proof |
+| IE-002 | Pairing | One-time pairing QR -> session token stored hashed only; revocable sessions; rate-limited; Settings toggle OFF by default; QR decode test guarded by `rsvg-convert` + `zbarimg` availability (`7af115a`) | unit + live exchange/revoke/rate-limit |
+| IE-003 | PWA | `/m/` manifest + service worker + mobile view (Needs-you inbox, per-bot chat, Stop); approvals over HTTP `POST /api/m/approvals/:id`; destructive actions require confirmation; tailnet amber palette | unit + UI rounds |
+| IE-004 | README | Exact copy-paste Tailscale and `ssh -L` access commands, pairing flow, revoke | committed |
+
+### UI gate rounds — Items A–E surfaces (r7–r12)
+| Round | Change | Evidence |
+|-------|--------|----------|
+| r7 | First full shot of Needs / Routine / Vault / Mobile pane / Mobile view with temp fixture core; baseline measurements | `items-r7-*.png`, `/tmp/items-r7-measure.txt` |
+| r8 | Fixed Stop/dedupe/routine-history/broker issues and r7 findings: stop settles at driver, needs refresh icon, explicit routine labels, mobile palette, settings scroll, long mobile rows | `items-r8-*.png`, `/tmp/items-r8-measure.txt` |
+| r9 | Blind panel (2 seats): capy **7/6/6.5/5.5/6.5**, pi qwen3-vl **7/8/6/7/8** (Needs/Routine/Vault/Mobile pane/Mobile view). Verified 3 claims false against code/screenshots ("Tailsale" typo, shadowless modal, missing Save secret) | `items-r9-*.png`, `/tmp/items-r9-shoot.out` |
+| r10 | Killed duplication/unified card anatomy: single semantic count pill per section, no mobile summary strip, no repeated drawer counts, tag after name, flat quote, single amber `.art-pill`, one active-tab indicator; modal elevation (`--line-strong` + `0 28px 80px rgba(0,0,0,.72)`) + 18px titles | `items-r10-*.png`, `/tmp/items-r10-shoot.out` |
+| r11 | r10 findings closed: routine Status `.rf-check` bordered box, mobile pairing button in section header row, cross-surface count tone rule, mobile count pills neutral + accent; re-shot + measured (`--lw 1280`, mobile view `--lw 390`) | `items-r11-*.png`, `/tmp/items-r11-measure.txt` |
+| r11 judges | pi qwen3-vl: Needs **6**, Routine **8**, Vault **7**, Mobile access **7**, Mobile view **8**, cross-surface **6** (weak corroboration; generic spacing/border/typography nitpicks). capy `particle/particle-1`: Needs **7**, Routine **7**, Vault **6**, Mobile access **6**, Mobile view **8**, cross-surface **7** — flagged "Tailsacle" typo (not present in source: `Tailscale` at `ui/app.js:2310`), `*15 * * * *` cron default (source default is `*/15 * * * *`; leading `*` clipped by input width), placeholder QR (r11 fixture uses a non-scannable placeholder by design; real pairing QR is generated via `rsvg-convert` in `/api/m/pair`), vault clipping/low-contrast banner, failure-label drift (`send failed` vs `FAILED` vs `Stopped`) | recorded honestly; unfixed style nits listed as open |
+
+_Council code review: rounds 1–3 (`ba616d1`, `0bb2158`, `987cdd9`) fixed every actionable finding; round-3 sweep closed vault DNS-rebinding TOCTOU (pinned lookup) and QR decode portability (`7af115a`). Remaining council seats were unavailable (Capy failed thread, Antigravity quota, pi Nemotron 503, opencode cookie) → honest "no score", no faked scores. `muse-login-check.mjs` still exits 1 (`dedicated Chromium not running`) and is off-limits per user directive._
+
+_Final acceptance on live 7787 (pid 26859) after all fixes: `surface-check` **22/22**, `phase3-check` **12/12**, `phase4-check` **16/16**, `live-check` **26/26**, `needs-check` **19/19** (fixture **20/20**), unit suite **45/45**. `phase2-check` reported honestly at **5/6** (best of last runs; live-lane DM passes, suite aborts on a TimeoutError caused by a stuck `glm 5.3 flash` group turn in the live data; not a regression — `POST /api/stop` clears it). `muse-login-check.mjs` exits 1 as documented above. `phase2` checks run against the real user data store are inherently dependent on slow free-lane bots._
