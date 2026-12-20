@@ -72,6 +72,11 @@ function removePendingDelivery(id) {
   if (!id) return;
   if (S.pendingDeliveries[id]) { delete S.pendingDeliveries[id]; savePendingDeliveries(); }
 }
+function resendPendingDelivery(p) {
+  if (!p || !p.id || !p.botId || !p.text) return;
+  if (S.socket?.readyState !== 1) return;
+  S.socket.send(JSON.stringify({ kind: "send", id: p.id, botId: p.botId, text: p.text, conversationId: p.conversationId }));
+}
 function newDeliveryId() {
   return `dl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -86,9 +91,6 @@ function connect() {
     ws.send(JSON.stringify({ kind: "ping" }));
     const pending = Object.values(S.pendingDeliveries);
     if (pending.length) ws.send(JSON.stringify({ kind: "delivery-sync", ids: pending.map((x) => x.id) }));
-    for (const p of pending) {
-      if (p && p.id && p.botId && p.text) ws.send(JSON.stringify({ kind: "send", id: p.id, botId: p.botId, text: p.text, conversationId: p.conversationId }));
-    }
   };
 }
 
@@ -116,13 +118,28 @@ function onEvent(ev) {
     case "delivery":
       handleDeliveryEvent(ev);
       break;
-    case "delivery-state":
-      for (const rec of ev.states || []) {
-        if (!rec) continue;
-        if (["accepted", "replied", "failed"].includes(rec.state)) removePendingDelivery(rec.id);
+    case "delivery-state": {
+      const ids = Array.isArray(ev.ids) ? ev.ids : [];
+      const states = Array.isArray(ev.states) ? ev.states : [];
+      for (let i = 0; i < states.length; i++) {
+        const rec = states[i];
+        const id = rec?.id || ids[i];
+        const pending = S.pendingDeliveries[id];
+        if (!rec) {
+          // Server has never seen this id: safe to (re)send it with the SAME id.
+          if (pending) resendPendingDelivery(pending);
+          continue;
+        }
+        if (["accepted", "replied", "failed"].includes(rec.state)) {
+          removePendingDelivery(id);
+        } else if (rec.state === "pending" && pending) {
+          resendPendingDelivery(pending);
+        }
+        // "sending": an in-flight server attempt owns this id; wait for terminal state.
       }
       loadNeeds();
       break;
+    }
     case "approval":
       if (ev.approval) {
         notify({ title: "Approval needed", text: `${ev.approval.title || ev.approval.tool || "A bot is asking"}`, botId: ev.approval.botId, level: "info" });
@@ -276,6 +293,7 @@ function onBotEvent(ev) {
       if (ev.message.role === "assistant") {
         S.routines = [{ label: ev.message.text.slice(0, 46) || "reply", at: Date.now() }, ...S.routines].slice(0, 12);
         renderRoutines();
+        if (String(ev.message.text || "").trim()) markActiveThreadRead(S.active, S.conversation, ev.message.id || null);
       }
       break;
     }
@@ -637,6 +655,16 @@ window.__demoAsk = () => {
   renderThread();
 };
 
+function markActiveThreadRead(botId = S.active, conversationId = S.conversation, upTo = null) {
+  if (!botId) return;
+  const conv = conversationId || "default";
+  const body = { botId, conversationId: conv };
+  if (upTo) body.upTo = upTo;
+  api("/api/needs/read", { method: "POST", body })
+    .then(() => loadNeeds())
+    .catch(() => {});
+}
+
 function renderThread() {
   const t = $("#thread");
   t.innerHTML = "";
@@ -661,6 +689,9 @@ function renderThread() {
   for (const m of S.messages) addMessage(m, false);
   // Opening a bot lands on its latest message regardless of prior scroll state.
   t.scrollTop = t.scrollHeight;
+  if (S.messages.some((m) => m && m.role === "assistant" && String(m.text || "").trim())) {
+    markActiveThreadRead(S.active, S.conversation);
+  }
 }
 
 function emptyHtml() {

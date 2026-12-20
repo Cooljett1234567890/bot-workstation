@@ -81,6 +81,30 @@ test("setEnabled persists, pair returns code/token/url/svg, exchange is single-u
   assert.equal(modeOf(path.join(dir, "mobile.json")), 0o600);
 });
 
+test("verify updates lastUsedAt in memory but persists at most once per minute", (t) => {
+  const dir = tmpDir(t);
+  let now = 1_700_000_000_000;
+  const m = createMobile({ dataDir: dir, now: () => now });
+  m.setEnabled(true);
+  const p = m.pair({ label: "Phone", ttlMs: 60_000 });
+  const ex = m.exchange(p.code);
+  // First verify persists the used timestamp.
+  let v = m.verify(ex.sessionToken);
+  assert.equal(v.lastUsedAt, new Date(now).toISOString());
+  now += 10_000;
+  v = m.verify(ex.sessionToken);
+  assert.equal(v.lastUsedAt, new Date(now).toISOString(), "in-memory metadata is fresh");
+  let disk = readState(dir);
+  let stored = disk.tokens.find((x) => x.id === ex.tokenId);
+  assert.equal(stored.lastUsedAt, new Date(now - 10_000).toISOString(), "disk write throttled");
+  now += 61_000;
+  v = m.verify(ex.sessionToken);
+  assert.equal(v.lastUsedAt, new Date(now).toISOString());
+  disk = readState(dir);
+  stored = disk.tokens.find((x) => x.id === ex.tokenId);
+  assert.equal(stored.lastUsedAt, new Date(now).toISOString(), "persisted after throttle window");
+});
+
 test("rate limits after five wrong codes per key", (t) => {
   const dir = tmpDir(t);
   let now = 1_700_000_000_000;

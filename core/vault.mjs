@@ -6,6 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import net from "node:net";
+import dns from "node:dns";
 import { execFileSync, spawn } from "node:child_process";
 import { DATA, ensure, scrub, addSecretScrubber, log } from "./util.mjs";
 
@@ -81,9 +83,45 @@ function uniqueDir(base) {
   return p;
 }
 
-export function createVault({ dataDir, homeDir, disableSecretTool, now } = {}) {
+function normalizeHost(h) {
+  return String(h || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+}
+
+function isLoopbackHost(host) {
+  const h = normalizeHost(host);
+  if (h === "localhost" || h.endsWith(".localhost")) return true;
+  if (h === "::1" || h === "0:0:0:0:0:0:0:1") return true;
+  return /^127\.\d+\.\d+\.\d+$/.test(h);
+}
+
+function isPrivateHost(host) {
+  const h = normalizeHost(host);
+  if (isLoopbackHost(h)) return true;
+  if (h === "0.0.0.0" || h === "::" || h === "::ffff:0.0.0.0") return true;
+  if (/^10\.\d+\.\d+\.\d+$/.test(h)) return true;
+  if (/^192\.168\.\d+\.\d+$/.test(h)) return true;
+  if (/^169\.254\.\d+\.\d+$/.test(h)) return true;
+  const m = h.match(/^172\.(\d+)\.\d+\.\d+$/);
+  if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return true;
+  // IPv6 unique-local (fc00::/7), link-local (fe80::/10), and IPv4-mapped forms.
+  const v6 = h.replace(/^\[|\]$/g, "");
+  if (/^f[cd][0-9a-f]{0,2}:/.test(v6)) return true;
+  if (/^fe[89ab][0-9a-f]?:/.test(v6)) return true;
+  const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return isPrivateHost(mapped[1]);
+  const mappedHex = v6.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16), lo = parseInt(mappedHex[2], 16);
+    return isPrivateHost(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return false;
+}
+
+export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllowHosts } = {}) {
   const root = path.resolve(dataDir || DATA);
   const home = homeDir || os.homedir();
+  const envHosts = String(process.env.BOTWS_VAULT_HTTP_ALLOW_HOSTS || "").split(",").map(normalizeHost).filter(Boolean);
+  const allowedHttpHosts = new Set([...(Array.isArray(httpAllowHosts) ? httpAllowHosts : []), ...envHosts].map(normalizeHost).filter(Boolean));
   const vaultDir = path.join(root, "vault");
   const vaultFile = path.join(vaultDir, "vault.json");
   const keyFile = path.join(vaultDir, "key");
@@ -375,6 +413,23 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now } = {}) {
     let url;
     try { url = new URL(String(act.url || "")); } catch { return { ok: false, error: "bad url" }; }
     if (!/^https?:$/.test(url.protocol)) return { ok: false, error: "only http/https allowed" };
+    const host = normalizeHost(url.hostname);
+    const hostAllowed = allowedHttpHosts.has(host);
+    const local = isLoopbackHost(host);
+    if (!hostAllowed && isPrivateHost(host)) {
+      return { ok: false, error: "destination blocked: loopback/private/link-local addresses are not allowed" };
+    }
+    if (!local && url.protocol !== "https:") {
+      return { ok: false, error: "https is required for non-local destinations" };
+    }
+    if (!hostAllowed && !net.isIP(host)) {
+      // Resolve public names and block DNS that lands on internal ranges.
+      let addrs = [];
+      try { addrs = await dns.promises.lookup(host, { all: true }); } catch { addrs = []; }
+      if (addrs.some((a) => isPrivateHost(a.address))) {
+        return { ok: false, error: "destination blocked: host resolves to a loopback/private/link-local address" };
+      }
+    }
     const inject = act.inject && typeof act.inject === "object" ? act.inject : { in: "header", name: "Authorization", prefix: "Bearer " };
     const mode = inject.in === "query" ? "query" : "header";
     const headers = {};

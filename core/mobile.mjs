@@ -368,6 +368,7 @@ export function createMobile({ dataDir, now = Date.now, sessionTtlMs = DEFAULT_S
   const file = path.join(dir, "mobile.json");
   const limiter = createRateLimiter({ now });
   let state = defaultState();
+  let lastTouchPersisted = 0;
 
   const nowMs = () => {
     const v = now();
@@ -497,7 +498,13 @@ export function createMobile({ dataDir, now = Date.now, sessionTtlMs = DEFAULT_S
         return null;
       }
       rec.lastUsedAt = iso(t);
-      persist();
+      // Keep lastUsedAt fresh in memory, but do not rewrite mobile.json on
+      // every authenticated request; flush at most once per minute (any other
+      // mutation persists the latest value immediately).
+      if (!lastTouchPersisted || t - lastTouchPersisted >= 60000) {
+        lastTouchPersisted = t;
+        persist();
+      }
       return publicSession(rec);
     },
 
@@ -555,4 +562,3 @@ export const sessions = () => singleton.sessions();
 export const activePairing = () => singleton.activePairing();
 export const reset = () => singleton.reset();
 export default singleton;
-

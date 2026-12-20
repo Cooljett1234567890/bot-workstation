@@ -122,38 +122,117 @@ function walkWorkspace(root, base = "") {
   return out;
 }
 
+function attachmentRefsForBot(botId, dataDir = DATA) {
+  const refs = [];
+  const dir = path.join(dataDir, "bots", botId, "conversations");
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")); } catch { return refs; }
+  for (const f of files) {
+    let lines = [];
+    try { lines = fs.readFileSync(path.join(dir, f), "utf8").split("\n"); } catch { continue; }
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let o;
+      try { o = JSON.parse(line); } catch { continue; }
+      const raw = Array.isArray(o.attachments) ? o.attachments : o.attachment ? [o.attachment] : [];
+      for (const a of raw) {
+        let rel = null;
+        if (typeof a === "string") rel = a;
+        else if (a && typeof a === "object") rel = a.relPath || a.path || a.file || a.name || null;
+        if (!rel) continue;
+        rel = String(rel).replace(/\\/g, "/");
+        if (rel.startsWith("attachments/")) rel = rel.slice("attachments/".length);
+        if (rel.startsWith("/") || rel.split("/").includes("..")) continue;
+        refs.push(rel);
+      }
+    }
+  }
+  return refs;
+}
+
 export function listArtifacts({ dataDir = DATA, bots = store.listBots(), botId = null, max = MAX_ARTIFACTS } = {}) {
   const out = [];
   for (const bot of bots) {
     if (botId && bot.id !== botId) continue;
-    const root = path.resolve(dataDir, "bots", bot.id, "workspace");
-    for (const f of walkWorkspace(root)) {
+    const workspaceRoot = path.resolve(dataDir, "bots", bot.id, "workspace");
+    const attachmentsRoot = path.resolve(dataDir, "bots", bot.id, "attachments");
+    const add = (kind, root, f) => {
       out.push({
-        id: `${bot.id}:${f.relPath}`,
+        id: `${bot.id}:${kind}:${f.relPath}`,
         botId: bot.id,
         botName: bot.name,
         name: f.name,
         relPath: f.relPath,
-        kind: "workspace",
+        kind,
         size: f.size,
         mtime: f.mtime,
         _ms: f.mtimeMs,
-        url: `/api/artifacts/open?botId=${encodeURIComponent(bot.id)}&relPath=${encodeURIComponent(f.relPath)}`,
+        _abs: path.join(root, f.relPath),
+        url: `/api/artifacts/open?botId=${encodeURIComponent(bot.id)}&relPath=${encodeURIComponent(f.relPath)}${kind === "attachment" ? "&kind=attachment" : ""}`,
       });
+    };
+    for (const f of walkWorkspace(workspaceRoot)) add("workspace", workspaceRoot, f);
+    for (const f of walkWorkspace(attachmentsRoot)) add("attachment", attachmentsRoot, f);
+    // Conversation message attachments: only those whose file actually exists
+    // under the bot's confined attachments directory (symlinks rejected).
+    for (const rel of attachmentRefsForBot(bot.id, dataDir)) {
+      try {
+        const abs = resolveArtifactPath({ dataDir, bot, relPath: rel, kind: "attachment" });
+        const st = fs.statSync(abs);
+        out.push({
+          id: `${bot.id}:attachment:${rel}`,
+          botId: bot.id,
+          botName: bot.name,
+          name: path.basename(rel),
+          relPath: rel,
+          kind: "attachment",
+          size: st.size,
+          mtime: st.mtime.toISOString(),
+          _ms: st.mtimeMs,
+          _abs: abs,
+          url: `/api/artifacts/open?botId=${encodeURIComponent(bot.id)}&relPath=${encodeURIComponent(rel)}&kind=attachment`,
+        });
+      } catch {}
     }
   }
-  out.sort((a, b) => (b._ms || 0) - (a._ms || 0) || a.id.localeCompare(b.id));
-  const sliced = out.slice(0, max).map(({ _ms, ...rest }) => rest);
-  return { artifacts: sliced, total: out.length };
+  // Deduplicate by real file and prefer attachment kind for referenced attachments.
+  const seen = new Map();
+  for (const a of out) {
+    const key = `${a.botId}:${a._abs || a.id}`;
+    const prev = seen.get(key);
+    if (!prev || (prev.kind === "workspace" && a.kind === "attachment")) seen.set(key, a);
+  }
+  const deduped = [...seen.values()];
+  deduped.sort((a, b) => (b._ms || 0) - (a._ms || 0) || a.id.localeCompare(b.id));
+  const sliced = deduped.slice(0, max).map(({ _ms, _abs, ...rest }) => rest);
+  return { artifacts: sliced, total: deduped.length };
 }
 
-export function resolveArtifactPath({ dataDir = DATA, bot, relPath } = {}) {
+export function resolveArtifactPath({ dataDir = DATA, bot, relPath, kind = "workspace" } = {}) {
   if (!bot) throw new Error("no such bot");
-  const root = path.resolve(dataDir, "bots", bot.id, "workspace");
+  const what = kind === "attachment" ? "attachment" : "workspace";
+  if (kind !== "workspace" && kind !== "attachment") throw new Error("unknown artifact kind");
+  const root = path.resolve(dataDir, "bots", bot.id, kind === "attachment" ? "attachments" : "workspace");
   const abs = path.resolve(root, String(relPath || ""));
-  if (abs !== root && !abs.startsWith(root + path.sep)) throw new Error("outside workspace");
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error("file not found");
-  return abs;
+  if (abs === root || !abs.startsWith(root + path.sep)) throw new Error(`outside ${what}`);
+  let realRoot;
+  let realAbs;
+  try {
+    realRoot = fs.realpathSync(root);
+    realAbs = fs.realpathSync(abs);
+  } catch {
+    throw new Error("file not found");
+  }
+  if (realAbs === realRoot || !realAbs.startsWith(realRoot + path.sep)) throw new Error(`outside ${what}`);
+  // Defence in depth: even a symlink whose target stays inside is refused.
+  try { if (fs.lstatSync(abs).isSymbolicLink()) throw new Error(`outside ${what}`); } catch (e) {
+    if (/outside/.test(String(e.message))) throw e;
+    throw new Error("file not found");
+  }
+  let st;
+  try { st = fs.statSync(realAbs); } catch { throw new Error("file not found"); }
+  if (!st.isFile()) throw new Error("file not found");
+  return realAbs;
 }
 
 function botNameOf(botsById, id) {

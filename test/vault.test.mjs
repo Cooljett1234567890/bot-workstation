@@ -10,8 +10,8 @@ import { scrub } from "../core/util.mjs";
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "botws-vault-")); }
 const SENTINEL = "sentinel-DO-NOT-LEAK-9f3a7c1b";
 
-function makeVault(root, home) {
-  return createVault({ dataDir: root, homeDir: home, disableSecretTool: true });
+function makeVault(root, home, extra = {}) {
+  return createVault({ dataDir: root, homeDir: home, disableSecretTool: true, httpAllowHosts: ["127.0.0.1"], ...extra });
 }
 
 test("set/list never exposes value; disk has zero plaintext hits and 0600", () => {
@@ -104,6 +104,39 @@ test("allowlist refusal and broker http injects secret server-side, scrubs echo"
   assert.ok(audit.length >= 2);
   assert.ok(!JSON.stringify(audit).includes(SENTINEL));
   assert.ok(!fs.readFileSync(path.join(root, "vault", "audit.jsonl"), "utf8").includes(SENTINEL));
+});
+
+test("broker http blocks loopback/private destinations unless explicitly allowlisted", async () => {
+  const root = tmp(); const home = tmp();
+  // Default vault: no allowlist configured -> loopback and private ranges blocked.
+  const v = createVault({ dataDir: root, homeDir: home, disableSecretTool: true });
+  v.set("API_KEY", SENTINEL);
+  const bot = { id: "bot_a", vault: ["API_KEY"] };
+  for (const target of [
+    "http://127.0.0.1:7787/api/bots",
+    "http://localhost:7787/",
+    "http://[::1]:7787/",
+    "http://10.0.0.5/",
+    "http://172.16.4.2/",
+    "http://192.168.1.9/",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://[fc00::1]/",
+    "http://[fe80::1]/",
+  ]) {
+    const r = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "http", url: target } });
+    assert.equal(r.ok, false, target);
+    assert.match(r.error, /blocked|https|allowed|bad url/i, target);
+  }
+  const insecure = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "http", url: "http://example.com/" } });
+  assert.equal(insecure.ok, false);
+  assert.match(insecure.error, /https/i);
+  // Explicitly allowlisted loopback is not rejected by the SSRF guard (the
+  // request itself may still fail to connect, which is fine here).
+  const v2 = makeVault(tmp(), tmp());
+  v2.set("API_KEY", SENTINEL);
+  const allowed = await v2.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "http", url: "http://127.0.0.1:1/", timeoutMs: 1000 } });
+  assert.equal(allowed.ok, false);
+  assert.doesNotMatch(String(allowed.error || ""), /blocked/i);
 });
 
 test("broker exec injects env only, scrubs stdout/stderr, enforces workspace cwd", async () => {

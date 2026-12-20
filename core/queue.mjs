@@ -107,6 +107,25 @@ export function enqueue(botId, { text, conversationId, images, groupId, delivery
 }
 
 // Cancel a waiting (not yet started) message. Returns true if removed.
+// Cancel only the queued/active job carrying one delivery id. Leaves other
+// queued messages and the driver turn untouched unless the matching delivery is
+// the one currently running. Returns { queued, running, itemId }.
+export function cancelDelivery(botId, deliveryId) {
+  const q = queues.get(botId);
+  if (!q || !deliveryId) return { queued: false, running: false, itemId: null };
+  const i = q.items.findIndex((it) => it.deliveryId === deliveryId);
+  if (i >= 0) {
+    const [job] = q.items.splice(i, 1);
+    job.resolve({ ok: false, cancelled: true, error: "stopped" });
+    emit(botId);
+    return { queued: true, running: false, itemId: job.id };
+  }
+  if (q.running && q.running.deliveryId === deliveryId) {
+    return { queued: false, running: true, itemId: q.running.id };
+  }
+  return { queued: false, running: false, itemId: null };
+}
+
 export function cancelQueued(botId, itemId) {
   const q = queues.get(botId);
   if (!q) return false;

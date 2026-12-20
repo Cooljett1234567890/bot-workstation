@@ -23,7 +23,7 @@ import { composioStatus, connectToolkit, startConnectFlow } from "./composio.mjs
 import { terminalOpen, terminalWrite, terminalClose } from "./terminal.mjs";
 import { knownSite, openDedicated, profileState, obscuraProfileState, attachBrowserView } from "./browser.mjs";
 import { webInfo } from "./drivers/web.mjs";
-import { enqueue, cancelQueued, clearQueue, queueState, queueSnapshot, queueDepth, setQueueNotifier } from "./queue.mjs";
+import { enqueue, cancelQueued, cancelDelivery, clearQueue, queueState, queueSnapshot, queueDepth, setQueueNotifier } from "./queue.mjs";
 import { getVoiceConfig, updateVoiceConfig, speakText, transcribeAudio } from "./voice.mjs";
 import { createDeliveryStore, reconcileRecord } from "./deliveries.mjs";
 import { listApprovals, getApproval, requestApproval, decideApproval, setApprovalNotifier } from "./approvals.mjs";
@@ -80,11 +80,10 @@ function isLoopback(addr) {
   const a = String(addr || "");
   return !a || a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 }
-function tokenFromReq(req, url) {
+function tokenFromReq(req) {
   const h = String(req.headers.authorization || "");
   const m = h.match(/^Bearer\s+(.+)$/i);
-  if (m) return m[1].trim();
-  return url?.searchParams?.get("token") || null;
+  return m ? m[1].trim() : null;
 }
 
 function statusMap() {
@@ -221,6 +220,19 @@ function dismissDeliveryRecord(id, botId) {
   try { deliveryStore.update(id, { dismissed: true }, rec.botId); } catch {}
   scheduleNeeds();
   return { ok: true, delivery: deliveryStore.get(id) || out };
+}
+
+// Targeted stop used by routine timeout/abort: only the matching delivery's
+// queued job (or the driver turn if it is the one running) is cancelled. Other
+// user deliveries queued behind it stay intact.
+async function cancelDeliveryRun(botId, deliveryId) {
+  const hit = cancelDelivery(botId, deliveryId);
+  if (hit.running) {
+    const inst = instances.get(botId);
+    if (inst?.stop) { try { await inst.stop(); } catch {} }
+  }
+  scheduleNeeds();
+  return hit;
 }
 
 async function stopBot(botId) {
@@ -403,12 +415,17 @@ async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   try {
     if (!isLoopback(req.socket.remoteAddress)) {
-      const tok = tokenFromReq(req, url);
       if (url.pathname === "/api/m/exchange" && req.method === "POST") { /* pairing exchange is public (rate-limited + code) */ }
-      else if (url.pathname.startsWith("/api/")) {
+      else if (url.pathname.startsWith("/api/m/")) {
+        if (!mobileEnabled()) return json(res, 403, { error: "Mobile access is disabled" });
+        const tok = tokenFromReq(req);
         const sess = tok ? verifyMobile(tok) : null;
-        if (url.pathname.startsWith("/api/m/") && sess) req.__mobile = sess;
-        else return json(res, 401, { error: "mobile session token required" });
+        if (!sess) return json(res, 401, { error: "mobile session token required" });
+        req.__mobile = sess;
+      } else if (url.pathname.startsWith("/api/")) {
+        // The tailnet listener is the mobile PWA surface only: a paired phone
+        // token must never unlock the desktop admin API, even when valid.
+        return json(res, 403, { error: "not available on the tailnet listener" });
       } else if (!(url.pathname === "/m" || url.pathname.startsWith("/m/") || url.pathname === "/manifest.webmanifest" || url.pathname === "/sw.js" || url.pathname === "/favicon.ico")) {
         return json(res, 403, { error: "not available on the tailnet listener" });
       }
@@ -421,6 +438,10 @@ async function handleRequest(req, res) {
   }
 }
 const server = http.createServer(handleRequest);
+
+// A paired mobile token can chat/stop/manage deliveries, never drive the desktop
+// terminal, steering or group/orchestrator actions.
+const MOBILE_WS_KINDS = new Set(["send", "stop", "queue-cancel", "delivery-sync", "delivery-retry", "delivery-dismiss", "approval"]);
 
 function handleUpgrade(req, socket, { tailnet = false } = {}) {
   const u = new URL(req.url, "http://127.0.0.1");
@@ -450,6 +471,7 @@ function handleUpgrade(req, socket, { tailnet = false } = {}) {
     if (c) c.close(4001, "unauthorized");
     return;
   }
+  let mobileSess = null;
   if (wsToken) {
     const sess = verifyMobile(wsToken);
     if (!sess) {
@@ -457,9 +479,11 @@ function handleUpgrade(req, socket, { tailnet = false } = {}) {
       if (c) c.close(4001, "unauthorized");
       return;
     }
+    mobileSess = sess;
   }
   const client = upgrade(req, socket);
   if (!client) return;
+  client.__mobile = mobileSess;
   sockets.add(client);
   client.send({ kind: "hello", drivers: driverCatalog(), bots: store.listBots().map(decorate), queues: queueSnapshot(), needs: needsSnapshot() });
   client.onmessage = async (raw) => {
@@ -470,6 +494,9 @@ function handleUpgrade(req, socket, { tailnet = false } = {}) {
       return;
     }
     if (msg.kind === "ping") return client.send({ kind: "pong" });
+    if (mobileSess && !MOBILE_WS_KINDS.has(msg.kind)) {
+      return client.send({ kind: "error", error: "not available on mobile" });
+    }
     if (msg.kind === "send") {
       if (msg.botId && !store.getBot(msg.botId)) {
         client.send({ kind: "error", botId: msg.botId, error: `no such bot: ${msg.botId}` });
@@ -595,7 +622,8 @@ function serveArtifact(res, url) {
     const botId = url.searchParams.get("botId");
     const relPath = url.searchParams.get("relPath") || url.searchParams.get("path");
     const bot = botId ? store.getBot(botId) : null;
-    const abs = resolveArtifactPath({ dataDir: DATA, bot, relPath });
+    const kind = url.searchParams.get("kind") === "attachment" ? "attachment" : "workspace";
+    const abs = resolveArtifactPath({ dataDir: DATA, bot, relPath, kind });
     const st = fs.statSync(abs);
     const ext = path.extname(abs).toLowerCase();
     const type = MIME[ext] || (ext === ".md" || ext === ".txt" || ext === ".log" ? "text/plain; charset=utf-8" : "application/octet-stream");
@@ -660,7 +688,7 @@ async function api(req, res, url) {
   }
   if (p.startsWith("/api/m/")) {
     if (req.__mobile == null) {
-      const tok = tokenFromReq(req, url);
+      const tok = tokenFromReq(req);
       if (!mobileEnabled()) return json(res, 403, { error: "Mobile access is disabled" });
       const sess = tok ? verifyMobile(tok) : null;
       if (!sess) return json(res, 401, { error: "mobile session token required" });
@@ -1232,7 +1260,7 @@ function setupRoutines() {
       if (record.state === "replied" || record.state === "accepted" || record.state === "sending") return { ok: true, summary: "already delivered" };
       if (record.state === "failed") return { ok: false, summary: record.error || "delivery failed" };
     }
-    const onAbort = () => { stopBot(routine.botId).catch(() => {}); };
+    const onAbort = () => { cancelDeliveryRun(routine.botId, ctx.deliveryId).catch(() => {}); };
     if (ctx.signal) ctx.signal.addEventListener("abort", onAbort, { once: true });
     try {
       const r = await dispatchDelivery(record.id);

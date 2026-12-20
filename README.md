@@ -94,6 +94,91 @@ when the shell binary is not built.
   notifications (toast + notification panel). Click a notification to jump to that
   bot. Toggle the panel with `Ctrl/⌘+Shift+U`; clear it from the panel header.
 
+### "Needs you" canvas
+
+- The sidebar Needs-you button (with a live count badge) opens a ranked drawer
+  across **all** bots and group chats: blocked/failed items first (failed
+  deliveries, failed routines, pending approvals), then bots that are working
+  or queued with a real **Stop**, then unread assistant replies (newest first;
+  click jumps to the message and marks it read), then the room goal/task strip
+  and an artifacts gallery (workspace files and conversation attachments, path
+  confined to the bot's workspace; click previews or reveals it in Files).
+- The drawer updates live over the server WebSocket; it does not poll.
+
+### Idempotent delivery
+
+- Every message turn has a client-generated id and a persisted per-bot delivery
+  record (`pending → sending → accepted → replied | failed`). Retries reuse the
+  **same id**; the server dedupes by id and reconciles on reconnect so a retry
+  or dropped socket never creates a duplicate provider turn or user bubble.
+- Failed deliveries appear in Needs-you with **Retry** (same id) and
+  **Dismiss**. `GET /api/deliveries?status=...` and
+  `POST /api/deliveries/:id/retry` are available for inspection/control.
+
+### Encrypted secrets vault
+
+- API keys live in an encrypted `.env`-formatted vault (`data/vault.json`,
+  mode 600): AES-256-GCM with a per-entry random nonce, auth tag and versioned
+  envelope; the 32-byte machine key is `data/vault.key` (mode 600) or
+  `BOTWS_VAULT_KEY` / system libsecret. Zero plaintext secrets are written to
+  disk. Existing bot `lane.env`/`bot.json` keys and `data/*.json` plaintext key
+  fields are migrated (with a backup) at migration time; external
+  `~/.config/opencode/env` and `~/.hermes/.env` are imported into the vault and
+  read **through** it by `core/lanes.mjs` — those external files are left in
+  place for other tools.
+- Bots get spawn-time injection and a runtime broker (`vault_use`) that runs an
+  allowlisted outbound HTTP request or child command with the secret injected
+  server-side and returns only sanitized output. Reading/printing values is
+  refused; per-bot allowlists live in `bot.json`; `scrub()` redacts vault values
+  from logs, errors, transcripts and WS frames; audit records bot/name/time/why/
+  target without values. **Settings → Vault** lists names/last-used/allowlist
+  only, with write-only add/replace and delete.
+- The HTTP broker refuses loopback, private and link-local destinations
+  (`127.0.0.0/8`, `::1`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16`,
+  `fc00::/7`, `fe80::/10`) and requires `https` for non-local hosts, so a bot
+  cannot use an allowlisted secret to reach the unauthenticated loopback admin
+  API. An operator can opt a specific host in with
+  `BOTWS_VAULT_HTTP_ALLOW_HOSTS=host1,host2` when a test or local service really
+  needs it; local hosts may use `http` only when explicitly allowlisted.
+
+### Routines (in-app scheduler)
+
+- Portable in-app scheduler (not system crontab), persisted in
+  `data/routines.json`: per-routine bot, name, 5-field local-timezone cron or
+  every-N-minutes schedule, prompt, enabled toggle, next/last run, status/result
+  summary, per-routine history, overlap policy (skip/queue), max runtime and
+  downtime missed-run policy (run once/skip). One timer survives restarts;
+  each fire has a delivery id so it cannot double-fire. Output lands in the
+  bot's chat and failures surface in Needs-you. The bot editor's **Create
+  Routine** button opens the real create/edit dialog.
+
+### Phone access (Tailscale / SSH)
+
+Mobile access is **off by default** and is tailnet-only — there is no public
+internet exposure. Enable **Settings → Phone access** to bind a second listener
+on the Tailscale IP; it only serves the PWA under `/m/`, requires a bearer token
+for `/api/*` (except one-time pairing), rate-limits pairing/code attempts, and
+supports one-time pairing QR codes and revocable device sessions. Mobile has
+Needs-you, per-bot chat, Stop with confirmation for destructive actions, and
+runs its own WebSocket at `/ws?token=...`.
+
+Exact commands once enabled (replace the tailnet IP if `tailscale ip -4` differs):
+
+```bash
+# Direct over Tailscale (same Wi-Fi/tailnet):
+# open on the phone:  http://100.72.155.65:7787/m/
+# then scan the Settings → Phone access pairing QR or paste the one-time code.
+
+# SSH port-forward fallback (run on the phone/other device):
+ssh -N -L 7787:127.0.0.1:7787 jett@100.72.155.65
+# then open:  http://127.0.0.1:7787/m/
+```
+
+The core must be listening on the desktop (default `http://127.0.0.1:7787`).
+The tailnet listener is token-gated even on the tailnet and refuses all routes
+outside `/m/` (plus manifest/service-worker/favicon), so other tailnet peers
+cannot reach the desktop API.
+
 ### Keyboard shortcuts
 
 | Shortcut | Action |
@@ -121,6 +206,12 @@ node tools/phase3-check.mjs 7787
 node tools/phase4-check.mjs 7787
 node tools/surface-check.mjs 7787
 node tools/live-check.mjs 7787
-node tools/muse-login-check.mjs 7787
+node tools/needs-check.mjs 7787
+node tools/muse-login-check.mjs <botId>
 node tools/voice-check.mjs 7787 /tmp/voice-check.json
+npm test
 ```
+
+`muse-login-check.mjs` takes the web bot id (for example
+`bot_9eddb5fa5977`), not the port. It opens the dedicated Muse Chromium
+profile to verify the saved login; only run it when you intend to launch Muse.
