@@ -502,7 +502,7 @@ Contract: `docs/CONTRACT-items-ae.md` (`97ec500`). New UI uses the dark `.set-mo
 |----|------|---------|--------|
 | IB-001 | State machine | `core/deliveries.mjs` persisted per bot under `data/deliveries/<botId>.json`; states `pending → sending → accepted → replied | failed`, client-generated id, retries reuse the same id, `"stopped"` kept distinct | unit `test/deliveries.test.mjs` |
 | IB-002 | Dedupe/reconcile | Server dedupes by id (no duplicate user bubble, provider turn or post); WS reconnect answers with current state instead of re-dispatching; ambiguous failure reconciled by id; boot-time `reconcileDeliveriesOnBoot` cleans up orphaned turns | unit + `test/server.test.mjs` + live |
-| IB-003 | Needs-you surface | Permanent failure appears in Needs-you with Retry (same id) and Dismiss; Retry never duplicates | unit + `needs-check` |
+| IB-003 | Needs-you surface | Permanent failure appears in Needs-you with Retry (same id) and Dismiss; Retry never duplicates and stays in the same chat: needs item carries `conversationId`, retry route keeps the persisted `conversationId`, desktop selects that bot/conversation after retry, mobile opens the same conversation | unit (`test/deliveries.test.mjs`, `test/needs.test.mjs`) + `needs-check` |
 | IB-004 | Live proof | Forced retry/reconnect delivers exactly once; live routine `rt_ea369befb392` replied `ROUTINE-OK` once; transcript written in one place only (`emitFor`) | verified live |
 
 ### Item C — Encrypted secrets vault

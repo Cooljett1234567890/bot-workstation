@@ -98,6 +98,19 @@ test("artifact listing is cached until a bot's files change", async (t) => {
   assert.ok(fourth.artifacts.some((a) => a.kind === "attachment" && a.name === "att.txt"));
 });
 
+test("failed delivery needs card carries its conversationId for in-chat retry", async (t) => {
+  const { buildNeeds } = await import("../core/needs.mjs");
+  const { root } = tmpBot(t);
+  const bots = [{ id: "bot_a", name: "Alpha" }];
+  const deliveryStore = {
+    list: () => [{ id: "dlv_f", botId: "bot_a", conversationId: "c_keep", text: "hello", error: "boom", state: "failed", dismissed: false, failedAt: "2026-12-19T12:00:00.000Z" }],
+  };
+  const needs = buildNeeds({ dataDir: root, bots, messagesForBot: () => [], deliveryStore, now: new Date("2026-12-19T12:01:00.000Z") });
+  const item = needs.blocked.find((b) => b.kind === "delivery-failed");
+  assert.ok(item);
+  assert.equal(item.conversationId, "c_keep");
+});
+
 test("routine conversations do not create unread cards; normal unread respects message id marker", async (t) => {
   const { buildNeeds, markConversationRead } = await import("../core/needs.mjs");
   const { root } = tmpBot(t);

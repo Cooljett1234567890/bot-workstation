@@ -502,7 +502,7 @@ function renderBlockedCard(b) {
     ${text ? `<div class="card-quote">${text}</div>` : ""}
     <div class="card-error${stopped ? " warn" : ""}">${error}</div>
     <div class="card-actions">
-      <button type="button" class="btn btn-primary btn-sm" data-action="retry-delivery" data-id="${id}" data-bot-id="${esc(b.botId || "")}" aria-label="Retry delivery">Retry</button>
+      <button type="button" class="btn btn-primary btn-sm" data-action="retry-delivery" data-id="${id}" data-bot-id="${esc(b.botId || "")}" data-conversation-id="${esc(b.conversationId || "")}" aria-label="Retry delivery">Retry</button>
       <button type="button" class="btn btn-ghost btn-sm" data-action="dismiss-delivery" data-id="${id}" data-bot-id="${esc(b.botId || "")}" aria-label="Dismiss failed delivery">Dismiss</button>
     </div>
   </div>`;
@@ -716,7 +716,7 @@ function renderPendingBubble(p) {
     : pendingState ? `<span class="dot-spin" aria-hidden="true"></span> Sending…` : "Sent";
   return `<div class="msg-row me" data-delivery-id="${esc(p.id)}">
     <div class="bubble ${failed ? "failed" : pendingState ? "pending" : ""}">${esc(p.text)}<div class="bubble-meta">${meta}</div>
-      ${failed ? `<div class="chat-retry-row"><button type="button" class="btn btn-ghost btn-sm" data-action="retry-delivery" data-id="${esc(p.id)}" data-bot-id="${esc(p.botId)}">Retry</button><button type="button" class="btn btn-ghost btn-sm" data-action="dismiss-delivery" data-id="${esc(p.id)}" data-bot-id="${esc(p.botId)}">Dismiss</button></div>` : ""}
+      ${failed ? `<div class="chat-retry-row"><button type="button" class="btn btn-ghost btn-sm" data-action="retry-delivery" data-id="${esc(p.id)}" data-bot-id="${esc(p.botId)}" data-conversation-id="${esc(p.conversationId || "")}">Retry</button><button type="button" class="btn btn-ghost btn-sm" data-action="dismiss-delivery" data-id="${esc(p.id)}" data-bot-id="${esc(p.botId)}">Dismiss</button></div>` : ""}
     </div>
   </div>`;
 }
@@ -1301,7 +1301,7 @@ async function decideApproval(id, decision) {
   }
 }
 
-async function retryDelivery(id, botId) {
+async function retryDelivery(id, botId, conversationId = null) {
   if (!id) return;
   const p = state.pending.get(id);
   try {
@@ -1313,6 +1313,10 @@ async function retryDelivery(id, botId) {
     }
     if (d) applyDelivery(d);
     toast("Retrying…");
+    const conv = d?.conversationId || p?.conversationId || conversationId || null;
+    const sameChat = state.tab === "chat" && String(state.chat.botId) === String(botId)
+      && (!conv || !state.chat.conversationId || String(state.chat.conversationId) === String(conv));
+    if (botId && !sameChat) openChat(botId, conv);
     scheduleNeedsRefresh(350);
   } catch (err) {
     if (err.status === 404 || err.status === 405) {
@@ -1398,7 +1402,7 @@ function onDocumentClick(e) {
     case "open-unread": openUnread(el); break;
     case "stop-bot": stopBot(el.dataset.botId); break;
     case "decide-approval": decideApproval(el.dataset.id, el.dataset.decision); break;
-    case "retry-delivery": retryDelivery(el.dataset.id || el.dataset.deliveryId, el.dataset.botId); break;
+    case "retry-delivery": retryDelivery(el.dataset.id || el.dataset.deliveryId, el.dataset.botId, el.dataset.conversationId || null); break;
     case "dismiss-delivery": dismissDelivery(el.dataset.id || el.dataset.deliveryId, el.dataset.botId); break;
     case "open-artifact": openArtifact(el); break;
     default: break;

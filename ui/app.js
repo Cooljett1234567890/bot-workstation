@@ -1864,8 +1864,11 @@ function renderNeeds() {
           e.stopPropagation();
           retry.disabled = true;
           try {
-            await api(`/api/deliveries/${encodeURIComponent(item.deliveryId || item.id)}/retry`, { method: "POST", body: { botId: item.botId } });
+            const out = await api(`/api/deliveries/${encodeURIComponent(item.deliveryId || item.id)}/retry`, { method: "POST", body: { botId: item.botId } });
+            const convId = (out?.delivery || out?.record)?.conversationId || item.conversationId || null;
             toast("Retrying — same delivery id");
+            if (S.needsOpen) closeNeeds();
+            try { await selectBot(item.botId, { conversationId: convId }); } catch {}
             loadNeeds();
           } catch (err) { retry.disabled = false; toast(String(err?.message || err), "err"); }
         };

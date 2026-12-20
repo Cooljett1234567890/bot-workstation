@@ -315,6 +315,7 @@ export function buildNeeds({
       kind: "delivery-failed",
       id: d.id,
       botId: d.botId,
+      conversationId: d.conversationId || null,
       botName: botName(d.botId),
       text: scrub(String(d.text || "")).slice(0, 280),
       error: botsById.has(d.botId) ? scrub(String(d.error || "send failed")).slice(0, 280) : "The bot for this message no longer exists",

@@ -65,7 +65,7 @@ test("persistence reload, mode 0600, scrub and per-bot files", () => {
 test("retry reuses SAME id and dismiss clears on retry", () => {
   const dir = tmp();
   const store = make({ dir });
-  store.create({ id: "dlv_r", botId: "bot_1", text: "retry me" });
+  store.create({ id: "dlv_r", botId: "bot_1", text: "retry me", conversationId: "c_keep" });
   store.markFailed("dlv_r", "network");
   const dismissed = store.dismiss("dlv_r");
   assert.equal(dismissed.dismissed, true);
@@ -75,6 +75,7 @@ test("retry reuses SAME id and dismiss clears on retry", () => {
   assert.equal(retried.dismissed, false);
   assert.equal(retried.error, null);
   assert.equal(retried.attempts, 0);
+  assert.equal(retried.conversationId, "c_keep", "retry stays in the same chat conversation");
   store.markSending("dlv_r");
   assert.equal(store.get("dlv_r").attempts, 1);
   assert.throws(() => store.dismiss("dlv_r"), /only failed/);
