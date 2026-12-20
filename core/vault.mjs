@@ -46,7 +46,7 @@ function parseEnv(text) {
   return out;
 }
 
-function envNameFor(key) {
+export function envNameFor(key) {
   if (key === "groqApiKey") return "GROQ_API_KEY";
   const snake = String(key)
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
@@ -117,7 +117,7 @@ function isPrivateHost(host) {
   return false;
 }
 
-export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllowHosts } = {}) {
+export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllowHosts, execTemplates } = {}) {
   const root = path.resolve(dataDir || DATA);
   const home = homeDir || os.homedir();
   const envHosts = String(process.env.BOTWS_VAULT_HTTP_ALLOW_HOSTS || "").split(",").map(normalizeHost).filter(Boolean);
@@ -280,6 +280,11 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     return decryptName(name);
   }
 
+  function brokerToken(botId) {
+    const { key } = resolveKey();
+    return crypto.createHmac("sha256", key).update(`bot-broker:${String(botId || "")}`).digest("base64url");
+  }
+
   function envText(onlyNames) {
     const map = valueMap();
     const keys = onlyNames ? onlyNames.filter((n) => n in map) : Object.keys(map).sort();
@@ -296,9 +301,9 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
   function allowlistFor(bot) {
     if (!bot) return [];
     const raw = Array.isArray(bot.vault) ? bot.vault : Array.isArray(bot.secrets) ? bot.secrets : [];
-    const names = raw.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
-    if (names.includes("*")) return names();
-    return [...new Set(names)];
+    const listed = raw.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
+    if (listed.includes("*")) return names();
+    return [...new Set(listed)];
   }
 
   function allValues() {
@@ -307,10 +312,24 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
 
   function scrubText(text) {
     let out = typeof text === "string" ? text : String(text ?? "");
-    const vals = allValues().sort((a, b) => b.length - a.length);
+    const vals = allValues();
+    const forms = new Set();
     for (const v of vals) {
-      if (v.length < 3) continue;
-      if (out.includes(v)) out = out.split(v).join("[REDACTED]");
+      if (!v) continue;
+      forms.add(v);
+      if (v.length >= 3) {
+        const buf = Buffer.from(v, "utf8");
+        for (const enc of [buf.toString("base64"), buf.toString("base64url"), buf.toString("hex"), encodeURIComponent(v)]) {
+          if (!enc) continue;
+          forms.add(enc);
+          const noPad = enc.replace(/=+$/, "");
+          if (noPad) forms.add(noPad);
+        }
+      }
+    }
+    const sorted = [...forms].sort((a, b) => b.length - a.length);
+    for (const form of sorted) {
+      if (out.includes(form)) out = out.split(form).join("[REDACTED]");
     }
     return out;
   }
@@ -365,7 +384,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     const act = action && typeof action === "object" ? action : {};
     const type = String(act.type || "").toLowerCase();
     const allowed = allowlistFor(bot);
-    const baseTarget = type === "http" ? safeUrlTarget(act.url) : [act.command, ...(Array.isArray(act.args) ? act.args : [])].join(" ").slice(0, 200);
+    const baseTarget = type === "http" ? safeUrlTarget(act.url) : type === "exec" ? `exec:${String(act.template || "")}`.slice(0, 200) : "unsupported";
     if (!name || !NAME_RE.test(String(name))) {
       appendAudit({ botId, name: name || null, why, target: baseTarget, ok: false, error: "invalid secret name" });
       return { ok: false, error: "invalid secret name" };
@@ -470,28 +489,52 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     }
   }
 
+  function execTemplatesConfig() {
+    if (execTemplates && typeof execTemplates === "object") return execTemplates;
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(vaultDir, "exec.json"), "utf8"));
+      return raw && typeof raw === "object" ? raw.templates || raw : {};
+    } catch {
+      return {};
+    }
+  }
+
   function brokerExec(secret, name, act, botId) {
-    const command = String(act.command || "");
-    if (!command) return Promise.resolve({ ok: false, error: "command required" });
-    const args = Array.isArray(act.args) ? act.args.map((a) => String(a)) : [];
+    const tname = String(act.template || "");
+    if (!tname) {
+      return Promise.resolve({ ok: false, error: "exec requires an operator-declared template (data/vault/exec.json); arbitrary commands are not allowed" });
+    }
+    const templates = execTemplatesConfig();
+    const tpl = Object.prototype.hasOwnProperty.call(templates, tname) ? templates[tname] : null;
+    if (!tpl || typeof tpl !== "object") {
+      return Promise.resolve({ ok: false, error: `exec template not found: ${tname}` });
+    }
+    const command = String(tpl.command || "");
+    if (!command || !path.isAbsolute(command)) {
+      return Promise.resolve({ ok: false, error: "exec template command must be an absolute path" });
+    }
+    const args = Array.isArray(tpl.args) ? tpl.args.map((a) => String(a)) : [];
     const bot = String(botId || "").replace(/[^A-Za-z0-9_.-]/g, "_");
     const botRoot = path.resolve(root, "bots", bot, "workspace");
     ensure(botRoot);
-    let cwd = botRoot;
-    if (act.cwd) {
-      cwd = path.resolve(botRoot, String(act.cwd));
-      if (cwd !== botRoot && !cwd.startsWith(botRoot + path.sep)) {
-        return Promise.resolve({ ok: false, error: "cwd outside this bot's workspace" });
-      }
-    }
+    const cwd = botRoot;
     const joined = [command, ...args].join(" ");
     const otherBot = joined.match(/data[\\/]bots[\\/]([A-Za-z0-9_-]+)/);
     if (otherBot && otherBot[1] !== bot) {
       return Promise.resolve({ ok: false, error: "isolation guard: cannot reference another bot's directory" });
     }
-    const timeoutMs = Math.min(60000, Math.max(100, Number(act.timeoutMs) || 20000));
+    const envName = String(tpl.envName || name || "");
+    if (!NAME_RE.test(envName)) {
+      return Promise.resolve({ ok: false, error: "invalid exec template envName" });
+    }
+    const timeoutMs = Math.min(60000, Math.max(100, Number(tpl.timeoutMs) || 20000));
     return new Promise((resolve) => {
-      const env = { ...process.env, [String(act.envName || name)]: secret, BOTWS_BOT_ID: bot };
+      const env = {};
+      for (const k of ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"]) {
+        if (process.env[k] !== undefined) env[k] = process.env[k];
+      }
+      env.BOTWS_BOT_ID = bot;
+      env[envName] = secret;
       let stdout = "";
       let stderr = "";
       let done = false;
@@ -563,13 +606,18 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     const imported = [];
     const removed = [];
     const externalNames = [];
+    const conflicts = [];
 
-    const importValue = (name, value) => {
-      if (!NAME_RE.test(name)) return;
-      if (typeof value !== "string" || !value.trim()) return;
+    const importValue = (name, value, source = "import") => {
+      if (!NAME_RE.test(name)) return false;
+      if (typeof value !== "string" || !value.trim()) return false;
       const val = value.trim();
-      if (has(name) && get(name) === val) return;
-      try { set(name, val); imported.push(name); } catch {}
+      if (has(name)) {
+        if (get(name) === val) return false;
+        conflicts.push({ name, source, kept: "vault" });
+        return false;
+      }
+      try { set(name, val); imported.push(name); return true; } catch { return false; }
     };
 
     // 1. per-bot lane.env
@@ -586,7 +634,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
       const keys = Object.keys(env);
       if (!keys.length) continue;
       changes.push({ label: path.relative(root, p), abs: p, kind: "delete" });
-      for (const k of keys) importValue(k, env[k]);
+      for (const k of keys) importValue(k, env[k], path.relative(root, p));
     }
 
     // 2. per-bot bot.json
@@ -598,13 +646,16 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
       const hits = [];
       collectSecretFields(obj, hits);
       if (!hits.length) continue;
-      const original = fs.readFileSync(p, "utf8");
+      const botId = path.basename(dir).replace(/[^A-Za-z0-9]+/g, "_").toUpperCase() || "BOT";
+      const scope = `BOT_${botId}`.slice(0, 48);
       for (const h of hits) {
-        importValue(h.envName, h.value);
+        h.envName = `${scope}_${h.envName}`;
+        importValue(h.envName, h.value, path.relative(root, p));
         if (h.parent && typeof h.parent === "object") delete h.parent[h.key];
+        if (!Array.isArray(obj.vault)) obj.vault = [];
+        if (!obj.vault.includes(h.envName)) obj.vault.push(h.envName);
       }
       changes.push({ label: path.relative(root, p), abs: p, kind: "write", content: JSON.stringify(obj, null, 2) });
-      void original;
     }
 
     // 3. data/*.json (top level only, skip vault itself and app-managed mobile
@@ -622,20 +673,30 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
       const hits = [];
       collectSecretFields(obj, hits);
       if (!hits.length) continue;
+      const isMcps = path.basename(p) === "mcps.json";
+      let changed = false;
       for (const h of hits) {
-        importValue(h.envName, h.value);
-        if (h.parent && typeof h.parent === "object") delete h.parent[h.key];
+        // Already a vault reference (e.g. "$API_TOKEN"): leave it alone so re-running
+        // migrate is a no-op.
+        if (isMcps && typeof h.value === "string" && /^\$[A-Z][A-Z0-9_]*$/.test(h.value)) continue;
+        importValue(h.envName, h.value, path.relative(root, p));
+        if (isMcps) {
+          // Keep the env name as a reference the MCP wiring resolves from the vault.
+          if (h.parent && typeof h.parent === "object") { h.parent[h.key] = `$${h.envName}`; changed = true; }
+        } else if (h.parent && typeof h.parent === "object") {
+          delete h.parent[h.key];
+          changed = true;
+        }
       }
+      if (!changed) continue;
       changes.push({ label: path.relative(root, p), abs: p, kind: "write", content: JSON.stringify(obj, null, 2) });
     }
 
     // 4. external env files: import but never touch/delete
-    for (const { env } of parseExternal()) {
+    for (const { path: srcPath, env } of parseExternal()) {
       for (const [name, value] of Object.entries(env)) {
         if (!value) continue;
-        const before = has(name) ? get(name) : null;
-        importValue(name, value);
-        if (before !== value) externalNames.push(name);
+        if (importValue(name, value, srcPath)) externalNames.push(name);
       }
     }
 
@@ -667,6 +728,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
       removed,
       backupDir,
       external: [...new Set(externalNames)],
+      conflicts,
     };
   }
 
@@ -694,7 +756,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     file: vaultFile,
     status, list, names, has, set, remove, get, envText, markUsed,
     allowlistFor, allValues, scrubText, audit, useSecret,
-    migrate, laneEnv, valueMap,
+    migrate, laneEnv, valueMap, brokerToken,
     _unregister: () => { try { unregister(); } catch {} registeredScrubbers.delete(unregister); },
   };
 }
@@ -733,3 +795,8 @@ export const vaultAudit = () => vault().audit();
 export const migrateVault = () => vault().migrate();
 export const vaultLaneEnv = () => vault().laneEnv();
 export const vaultScrubText = (s) => vault().scrubText(s);
+export function vaultBrokerToken(botId) {
+  // The MCP child must derive the same token without running a migration.
+  const inst = createVault({ dataDir: DATA });
+  return inst.brokerToken(botId);
+}

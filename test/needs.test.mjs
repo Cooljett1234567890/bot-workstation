@@ -64,3 +64,45 @@ test("symlinks cannot escape a bot workspace or attachment root", (t) => {
   assert.throws(() => resolveArtifactPath({ dataDir: root, bot, relPath: "etc-link/key" }), /outside workspace/);
   assert.throws(() => resolveArtifactPath({ dataDir: root, bot, relPath: "leak.png", kind: "attachment" }), /outside attachment/);
 });
+
+test("artifact listing is cached until a bot's files change", (t) => {
+  const { root, dir, bot } = tmpBot(t);
+  const file = path.join(dir, "workspace", "one.txt");
+  fs.writeFileSync(file, "v1");
+  const first = listArtifacts({ dataDir: root, bots: [bot] });
+  assert.equal(first.artifacts.length, 1);
+  const second = listArtifacts({ dataDir: root, bots: [bot] });
+  assert.equal(second.artifacts.length, 1);
+  assert.equal(second.artifacts[0].mtime, first.artifacts[0].mtime);
+  fs.writeFileSync(path.join(dir, "workspace", "two.txt"), "v2");
+  const third = listArtifacts({ dataDir: root, bots: [bot] });
+  assert.equal(third.artifacts.length, 2);
+  // New conversation jsonl with attachment invalidates the cache for that bot.
+  fs.writeFileSync(path.join(dir, "attachments", "att.txt"), "hello");
+  fs.writeFileSync(path.join(dir, "conversations", "c_2.jsonl"), JSON.stringify({
+    role: "user", text: "see", at: new Date().toISOString(), attachments: [{ relPath: "att.txt" }],
+  }) + "\n");
+  const fourth = listArtifacts({ dataDir: root, bots: [bot] });
+  assert.ok(fourth.artifacts.some((a) => a.kind === "attachment" && a.name === "att.txt"));
+});
+
+test("routine conversations do not create unread cards; normal unread respects message id marker", async (t) => {
+  const { buildNeeds, markConversationRead } = await import("../core/needs.mjs");
+  const { root } = tmpBot(t);
+  const bots = [{ id: "bot_a", name: "Alpha" }];
+  const msgs = [
+    { id: "m1", role: "user", text: "run", at: "2026-12-19T12:00:00.000Z", conversationId: "routine_rt_x" },
+    { id: "m2", role: "assistant", text: "ROUTINE-OK", at: "2026-12-19T12:00:01.000Z", conversationId: "routine_rt_x" },
+    { id: "m3", role: "assistant", text: "real reply", at: "2026-12-19T12:00:02.000Z", conversationId: "c_1" },
+    { id: "m4", role: "assistant", text: "same ms reply", at: "2026-12-19T12:00:02.000Z", conversationId: "c_1" },
+  ];
+  const needs = buildNeeds({ dataDir: root, bots, messagesForBot: () => msgs, now: new Date("2026-12-19T12:01:00.000Z") });
+  const unread = needs.unread;
+  assert.ok(!unread.some((u) => u.conversationId === "routine_rt_x"));
+  // Both same-millisecond replies appear when nothing is marked read.
+  assert.equal(unread.filter((u) => u.conversationId === "c_1").length, 2);
+  // Marking read up to m3 must leave m4 unread (same timestamp, different id).
+  markConversationRead({ dataDir: root, botId: "bot_a", conversationId: "c_1", upTo: "m3", at: "2026-12-19T12:00:02.000Z" });
+  const after = buildNeeds({ dataDir: root, bots, messagesForBot: () => msgs, now: new Date("2026-12-19T12:01:00.000Z") });
+  assert.deepEqual(after.unread.filter((u) => u.conversationId === "c_1").map((u) => u.messageId), ["m4"]);
+});

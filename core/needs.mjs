@@ -150,50 +150,88 @@ function attachmentRefsForBot(botId, dataDir = DATA) {
   return refs;
 }
 
-export function listArtifacts({ dataDir = DATA, bots = store.listBots(), botId = null, max = MAX_ARTIFACTS } = {}) {
-  const out = [];
-  for (const bot of bots) {
-    if (botId && bot.id !== botId) continue;
-    const workspaceRoot = path.resolve(dataDir, "bots", bot.id, "workspace");
-    const attachmentsRoot = path.resolve(dataDir, "bots", bot.id, "attachments");
-    const add = (kind, root, f) => {
-      out.push({
-        id: `${bot.id}:${kind}:${f.relPath}`,
+const artifactScanCache = new Map(); // dataDir -> Map(botId -> { sig, items })
+
+function artifactScanSig(dataDir, botId) {
+  const dirs = [
+    path.join(dataDir, "bots", botId, "workspace"),
+    path.join(dataDir, "bots", botId, "attachments"),
+    path.join(dataDir, "bots", botId, "conversations"),
+  ];
+  const parts = [];
+  for (const d of dirs) {
+    try {
+      const st = fs.statSync(d);
+      parts.push(`${st.mtimeMs}:${st.size}`);
+    } catch { parts.push("-"); }
+  }
+  try {
+    const cdir = dirs[2];
+    const convos = fs.readdirSync(cdir).filter((f) => f.endsWith(".jsonl"))
+      .map((f) => { try { const st = fs.statSync(path.join(cdir, f)); return `${f}:${st.mtimeMs}:${st.size}`; } catch { return f; } });
+    parts.push(convos.sort().join(","));
+  } catch {}
+  return parts.join("|");
+}
+
+function computeBotArtifacts(dataDir, bot) {
+  const items = [];
+  const workspaceRoot = path.resolve(dataDir, "bots", bot.id, "workspace");
+  const attachmentsRoot = path.resolve(dataDir, "bots", bot.id, "attachments");
+  const add = (kind, root, f) => {
+    items.push({
+      id: `${bot.id}:${kind}:${f.relPath}`,
+      botId: bot.id,
+      botName: bot.name,
+      name: f.name,
+      relPath: f.relPath,
+      kind,
+      size: f.size,
+      mtime: f.mtime,
+      _ms: f.mtimeMs,
+      _abs: path.join(root, f.relPath),
+      url: `/api/artifacts/open?botId=${encodeURIComponent(bot.id)}&relPath=${encodeURIComponent(f.relPath)}${kind === "attachment" ? "&kind=attachment" : ""}`,
+    });
+  };
+  for (const f of walkWorkspace(workspaceRoot)) add("workspace", workspaceRoot, f);
+  for (const f of walkWorkspace(attachmentsRoot)) add("attachment", attachmentsRoot, f);
+  // Conversation message attachments: only those whose file actually exists
+  // under the bot's confined attachments directory (symlinks rejected).
+  for (const rel of attachmentRefsForBot(bot.id, dataDir)) {
+    try {
+      const abs = resolveArtifactPath({ dataDir, bot, relPath: rel, kind: "attachment" });
+      const st = fs.statSync(abs);
+      items.push({
+        id: `${bot.id}:attachment:${rel}`,
         botId: bot.id,
         botName: bot.name,
-        name: f.name,
-        relPath: f.relPath,
-        kind,
-        size: f.size,
-        mtime: f.mtime,
-        _ms: f.mtimeMs,
-        _abs: path.join(root, f.relPath),
-        url: `/api/artifacts/open?botId=${encodeURIComponent(bot.id)}&relPath=${encodeURIComponent(f.relPath)}${kind === "attachment" ? "&kind=attachment" : ""}`,
+        name: path.basename(rel),
+        relPath: rel,
+        kind: "attachment",
+        size: st.size,
+        mtime: st.mtime.toISOString(),
+        _ms: st.mtimeMs,
+        _abs: abs,
+        url: `/api/artifacts/open?botId=${encodeURIComponent(bot.id)}&relPath=${encodeURIComponent(rel)}&kind=attachment`,
       });
-    };
-    for (const f of walkWorkspace(workspaceRoot)) add("workspace", workspaceRoot, f);
-    for (const f of walkWorkspace(attachmentsRoot)) add("attachment", attachmentsRoot, f);
-    // Conversation message attachments: only those whose file actually exists
-    // under the bot's confined attachments directory (symlinks rejected).
-    for (const rel of attachmentRefsForBot(bot.id, dataDir)) {
-      try {
-        const abs = resolveArtifactPath({ dataDir, bot, relPath: rel, kind: "attachment" });
-        const st = fs.statSync(abs);
-        out.push({
-          id: `${bot.id}:attachment:${rel}`,
-          botId: bot.id,
-          botName: bot.name,
-          name: path.basename(rel),
-          relPath: rel,
-          kind: "attachment",
-          size: st.size,
-          mtime: st.mtime.toISOString(),
-          _ms: st.mtimeMs,
-          _abs: abs,
-          url: `/api/artifacts/open?botId=${encodeURIComponent(bot.id)}&relPath=${encodeURIComponent(rel)}&kind=attachment`,
-        });
-      } catch {}
+    } catch {}
+  }
+  return items;
+}
+
+export function listArtifacts({ dataDir = DATA, bots = store.listBots(), botId = null, max = MAX_ARTIFACTS } = {}) {
+  const out = [];
+  let cache = artifactScanCache.get(dataDir);
+  if (!cache) { cache = new Map(); artifactScanCache.set(dataDir, cache); }
+  for (const bot of bots) {
+    if (botId && bot.id !== botId) continue;
+    const sig = artifactScanSig(dataDir, bot.id);
+    let entry = cache.get(bot.id);
+    if (!entry || entry.sig !== sig) {
+      entry = { sig, items: computeBotArtifacts(dataDir, bot) };
+      cache.set(bot.id, entry);
     }
+    out.push(...entry.items);
   }
   // Deduplicate by real file and prefer attachment kind for referenced attachments.
   const seen = new Map();
@@ -362,14 +400,17 @@ export function buildNeeds({
       byConv.get(conv).push(m);
     }
     for (const [conv, arr] of byConv) {
+      if (conv.startsWith("routine_")) continue; // routine output stays in its chat; failures surface as blocked
       arr.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
       const marker = needsState.read[readMarkerKey(bot.id, conv)];
       const markAt = marker?.at || null;
+      const markId = marker?.messageId || null;
       for (const m of arr) {
         if (m.role !== "assistant") continue;
         const text = String(m.text || "").trim();
         if (!text) continue;
-        if (markAt && String(m.at || "") <= String(markAt)) continue;
+        if (markId && String(m.id || "") === String(markId)) continue;
+        if (markAt && (markId ? String(m.at || "") < String(markAt) : String(m.at || "") <= String(markAt))) continue;
         const mid = m.id || `${m.at || "0"}`;
         unread.push({
           kind: "unread",

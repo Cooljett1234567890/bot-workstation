@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import { upgrade } from "./ws.mjs";
 import { DATA, ROOT, ensure, log, readJson, writeJson, readText, writeText, appendJsonl, readJsonl, id, scrub, scrubDeep } from "./util.mjs";
 import * as store from "./botstore.mjs";
@@ -28,7 +29,7 @@ import { getVoiceConfig, updateVoiceConfig, speakText, transcribeAudio } from ".
 import { createDeliveryStore, reconcileRecord } from "./deliveries.mjs";
 import { listApprovals, getApproval, requestApproval, decideApproval, setApprovalNotifier } from "./approvals.mjs";
 import { setRoutineRunner, setRoutineNotifier, startScheduler, stopScheduler, listRoutines, getRoutine, createRoutine, updateRoutine, removeRoutine, runRoutineNow, routineHistory } from "./scheduler.mjs";
-import { vault, vaultStatus, listSecrets, setSecret, removeSecret, vaultUseSecret, vaultAudit, vaultAllowlistFor } from "./vault.mjs";
+import { vault, vaultStatus, listSecrets, setSecret, removeSecret, vaultUseSecret, vaultAudit, vaultAllowlistFor, vaultBrokerToken } from "./vault.mjs";
 import { mobile, enabled as mobileEnabled, setEnabled as setMobileEnabled, pair as pairMobile, exchange as exchangeMobile, verify as verifyMobile, revoke as revokeMobile, revokeAll as revokeAllMobile, sessions as mobileSessions, activePairing as activeMobilePairing } from "./mobile.mjs";
 import { buildNeeds, markConversationRead, seedNeedsState, conversationMessages, listArtifacts, resolveArtifactPath, workspaceOverview } from "./needs.mjs";
 
@@ -95,7 +96,7 @@ function statusMap() {
 }
 
 function allMessages(botId) {
-  try { return conversationMessages(botId, null, messagesIndex.get(botId) || []); } catch { return []; }
+  try { return scrubDeep(conversationMessages(botId, null, messagesIndex.get(botId) || [])); } catch { return []; }
 }
 
 function latestConversationId(botId) {
@@ -119,11 +120,12 @@ function hasUserDeliveryEcho(botId, conversationId, deliveryId) {
 function findReplyForDelivery(botId, conversationId, deliveryId) {
   const msgs = allMessages(botId).filter((m) => m.conversationId === conversationId);
   const u = msgs.findIndex((m) => m.role === "user" && String(m.deliveryId || "") === String(deliveryId));
-  if (u >= 0) {
-    for (let i = u + 1; i < msgs.length; i++) if (msgs[i].role === "assistant") return msgs[i];
+  if (u < 0) return null;
+  for (let i = u + 1; i < msgs.length; i++) {
+    if (msgs[i].role === "user") break;
+    if (msgs[i].role === "assistant") return msgs[i];
   }
-  const last = [...msgs].reverse().find((m) => m.role === "assistant");
-  return last || null;
+  return null;
 }
 
 function needsSnapshot() {
@@ -162,6 +164,19 @@ async function dispatchDelivery(id) {
   }
   const conv = rec.conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
   if (!rec.conversationId) { try { rec = deliveryStore.update(id, { conversationId: conv }); } catch {} }
+  // Reconcile by id before re-dispatching: if the user echo already landed,
+  // never start a second provider turn. Treat it as accepted/replied instead.
+  if (hasUserDeliveryEcho(rec.botId, conv, id)) {
+    try {
+      if (rec.state === "pending") rec = deliveryStore.markSending(id);
+      const echoedReply = findReplyForDelivery(rec.botId, conv, id);
+      let cur = deliveryStore.get(id);
+      if (cur?.state === "sending") cur = deliveryStore.markAccepted(id);
+      if (echoedReply && cur?.state === "accepted") cur = deliveryStore.markReplied(id, { replyMessageId: echoedReply.id || null });
+      scheduleNeeds();
+      return { ok: true, duplicate: true, reconciled: true, reply: echoedReply?.text || "", conversationId: conv, delivery: cur || deliveryStore.get(id) };
+    } catch (e) { log("delivery echo reconcile failed:", id, e?.message || e); }
+  }
   try { rec = deliveryStore.markSending(id); } catch (e) { return { ok: false, error: e.message, delivery: deliveryStore.get(id) }; }
   inFlightDeliveries.add(id);
   const alreadyEchoed = hasUserDeliveryEcho(rec.botId, conv, id);
@@ -301,18 +316,19 @@ function emitFor(botId, conversationId) {
       const msg = { ...event.message };
       if (!msg.id) msg.id = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
       if (!msg.at) msg.at = payload.at;
-      payload.message = msg;
+      const safeMsg = scrubDeep(msg);
+      payload.message = safeMsg;
       const arr = messagesIndex.get(botId) || [];
-      arr.push({ ...msg, conversationId });
+      arr.push({ ...safeMsg, conversationId });
       messagesIndex.set(botId, arr.slice(-500));
       if (conversationId) {
         appendJsonl(path.join(store.botPaths(botId).convos, `${conversationId}.jsonl`), {
           kind: "message",
-          ...msg,
+          ...safeMsg,
           conversationId,
         });
       }
-      const clean = scrubDeep({ kind: "message", botId, conversationId, message: msg, at: payload.at });
+      const clean = scrubDeep({ kind: "message", botId, conversationId, message: safeMsg, at: payload.at });
       broadcast(clean);
       scheduleNeeds();
     }
@@ -388,7 +404,7 @@ export async function botMessage({ from, to, message, waitSeconds = 180 }) {
   if (!target) return { ok: false, error: `no bot named ${to}` };
   const sender = bots.find((b) => b.id === from);
   const dmConv = `dm_${[from, target.id].sort().join("_")}`;
-  broadcast({
+  broadcast(scrubDeep({
     kind: "bot-dm",
     from,
     fromName: sender?.name || from,
@@ -396,7 +412,7 @@ export async function botMessage({ from, to, message, waitSeconds = 180 }) {
     toName: target.name,
     text: message,
     at: new Date().toISOString(),
-  });
+  }));
   const prompt =
     `[direct message from ${sender?.name || from} (bot ${from}) — reply to them, not to Jett]\n` +
     message +
@@ -594,7 +610,7 @@ async function mobileApi(req, res, url, p, body) {
     if (!store.getBot(botId)) return json(res, 404, { error: "no such bot" });
     const conv = url.searchParams.get("conversation") || url.searchParams.get("conversationId") || latestConversationId(botId);
     const live = (messagesIndex.get(botId) || []).filter((x) => !x.conversationId || x.conversationId === conv);
-    const messages = conversationMessages(botId, conv, live);
+    const messages = scrubDeep(conversationMessages(botId, conv, live));
     return json(res, 200, { conversationId: conv, messages });
   }
   m = p.match(/^\/api\/m\/bots\/([^/]+)$/);
@@ -729,8 +745,13 @@ async function api(req, res, url) {
   // ---- approvals
   if (p === "/api/approvals" && req.method === "GET") return json(res, 200, { approvals: listApprovals() });
   if (p === "/api/approvals/request" && req.method === "POST") {
-    const decision = await requestApproval({ botId: body.botId, kind: body.kind, tool: body.tool, title: body.title, detail: body.detail, timeoutMs: body.timeoutMs });
-    return json(res, 200, { decision });
+    const bot = (() => { try { return body.botId ? store.getBot(body.botId) : null; } catch { return null; } })();
+    const policy = String(bot?.approvals || "ask").toLowerCase();
+    let decision;
+    if (policy === "auto" || policy === "allow") decision = "allow";
+    else if (policy === "never" || policy === "deny" || policy === "off") decision = "deny";
+    else decision = await requestApproval({ botId: body.botId, kind: body.kind, tool: body.tool, title: body.title, detail: body.detail, timeoutMs: body.timeoutMs });
+    return json(res, 200, { decision, policy });
   }
   m = p.match(/^\/api\/approvals\/([^/]+)$/);
   if (m) {
@@ -806,6 +827,20 @@ async function api(req, res, url) {
 
   // ---- encrypted vault (desktop management; secret values are write-only)
   if (p === "/api/vault" && req.method === "GET") {
+    const hdrBot = String(req.headers["x-botws-bot-id"] || "");
+    const hdrTok = String(req.headers["x-botws-bot-token"] || "");
+    if (hdrBot || hdrTok) {
+      const bot = hdrBot ? (() => { try { return store.getBot(hdrBot); } catch { return null; } })() : null;
+      const expected = hdrBot && bot ? vaultBrokerToken(hdrBot) : "";
+      const a = Buffer.from(hdrTok), b = Buffer.from(String(expected || ""));
+      if (!bot || !a.length || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return json(res, 401, { error: "broker authentication required" });
+      }
+      const allowed = vaultAllowlistFor(bot);
+      const secrets = listSecrets().filter((x) => allowed.includes(x.name));
+      const audit = vaultAudit().filter((x) => x.botId === bot.id).slice(-30);
+      return json(res, 200, { ...vaultStatus(), secrets, audit });
+    }
     return json(res, 200, { ...vaultStatus(), secrets: listSecrets(), audit: vaultAudit().slice(-30) });
   }
   if (p === "/api/vault" && req.method === "POST") {
@@ -831,6 +866,12 @@ async function api(req, res, url) {
   if (p === "/api/vault/use" && req.method === "POST") {
     try {
       const bot = body.botId ? store.getBot(body.botId) : null;
+      const provided = String(req.headers["x-botws-bot-token"] || body.brokerToken || "");
+      const expected = body.botId && bot ? vaultBrokerToken(body.botId) : "";
+      const a = Buffer.from(provided), b = Buffer.from(String(expected || ""));
+      if (!a.length || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return json(res, 401, { ok: false, error: "broker authentication required" });
+      }
       const out = await vaultUseSecret({ botId: body.botId, bot, name: body.name, action: body.action, why: body.why });
       return json(res, out?.ok === false ? 400 : 200, scrubDeep(out));
     } catch (e) { return json(res, 400, { ok: false, error: scrub(String(e?.message || e)) }); }
@@ -926,7 +967,7 @@ async function api(req, res, url) {
   m = p.match(/^\/api\/bots\/([^/]+)\/conversations$/);
   if (m) return json(res, 200, { conversations: store.conversations(m[1]) });
   m = p.match(/^\/api\/bots\/([^/]+)\/conversation\/([^/]+)$/);
-  if (m) return json(res, 200, { messages: readJsonl(path.join(store.botPaths(m[1]).convos, `${m[2]}.jsonl`)) });
+  if (m) return json(res, 200, { messages: scrubDeep(readJsonl(path.join(store.botPaths(m[1]).convos, `${m[2]}.jsonl`))) });
   m = p.match(/^\/api\/bots\/([^/]+)\/models$/);
   if (m && req.method === "GET") {
     const inst = instanceFor(m[1]);
@@ -1230,12 +1271,19 @@ function reconcileDeliveriesOnBoot() {
         const out = reconcileRecord(rec, has);
         try {
           if (out.record.state === "accepted") {
-            deliveryStore.transition(rec.id, "accepted", { acceptedAt: out.record.acceptedAt || new Date().toISOString() }, rec.botId);
+            const cur = deliveryStore.transition(rec.id, "accepted", { acceptedAt: out.record.acceptedAt || new Date().toISOString() }, rec.botId);
+            const reply = findReplyForDelivery(rec.botId, conv, rec.id);
+            if (reply) deliveryStore.markReplied(rec.id, { replyMessageId: reply.id || null }, rec.botId);
+            void cur;
           } else {
             deliveryStore.transition(rec.id, "pending", {}, rec.botId);
             dispatchDelivery(rec.id).catch(() => {});
           }
         } catch (e) { log("delivery reconcile failed:", rec.id, e?.message || e); }
+      } else if (rec.state === "accepted" && !rec.replyMessageId) {
+        const conv = rec.conversationId || `c_${new Date().toISOString().slice(0, 10)}`;
+        const reply = findReplyForDelivery(rec.botId, conv, rec.id);
+        if (reply) { try { deliveryStore.markReplied(rec.id, { replyMessageId: reply.id || null }, rec.botId); } catch {} }
       } else if (rec.state === "pending" && !rec.dismissed) {
         dispatchDelivery(rec.id).catch(() => {});
       }

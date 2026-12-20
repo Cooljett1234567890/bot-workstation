@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA, readJson, writeJson, scrub } from "./util.mjs";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+import { vault } from "./vault.mjs";
 
 export const STT_MODEL = "whisper-large-v3-turbo";
 export const VOICES = [
@@ -22,6 +23,10 @@ function config() {
   return readJson(CONFIG_PATH, {}) || {};
 }
 function resolvedKey(cfg = config()) {
+  try {
+    const fromVault = vault().get("GROQ_API_KEY");
+    if (typeof fromVault === "string" && fromVault.trim()) return { key: fromVault.trim(), source: "vault" };
+  } catch {}
   if (typeof cfg.groqApiKey === "string" && cfg.groqApiKey.trim()) return { key: cfg.groqApiKey.trim(), source: "config" };
   if (process.env.GROQ_API_KEY) return { key: process.env.GROQ_API_KEY, source: "env" };
   if (process.env.BOTWS_GROQ_API_KEY) return { key: process.env.BOTWS_GROQ_API_KEY, source: "env" };
@@ -48,8 +53,13 @@ export function getVoiceConfig() {
 export function updateVoiceConfig(patch = {}) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("Expected a voice config object");
   const cfg = config();
-  if (patch.clearGroqKey === true) delete cfg.groqApiKey;
-  if (typeof patch.groqApiKey === "string" && patch.groqApiKey.trim()) cfg.groqApiKey = patch.groqApiKey.trim();
+  if (patch.clearGroqKey === true) {
+    delete cfg.groqApiKey;
+    try { vault().remove("GROQ_API_KEY"); } catch {}
+  }
+  if (typeof patch.groqApiKey === "string" && patch.groqApiKey.trim()) {
+    try { vault().set("GROQ_API_KEY", patch.groqApiKey.trim()); delete cfg.groqApiKey; } catch { cfg.groqApiKey = patch.groqApiKey.trim(); }
+  }
   if (patch.voice !== undefined) {
     if (!VOICES.some((v) => v.id === patch.voice)) throw new Error("Invalid voice");
     cfg.voice = patch.voice;

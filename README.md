@@ -117,18 +117,25 @@ when the shell binary is not built.
 
 ### Encrypted secrets vault
 
-- API keys live in an encrypted `.env`-formatted vault (`data/vault.json`,
-  mode 600): AES-256-GCM with a per-entry random nonce, auth tag and versioned
-  envelope; the 32-byte machine key is `data/vault.key` (mode 600) or
-  `BOTWS_VAULT_KEY` / system libsecret. Zero plaintext secrets are written to
-  disk. Existing bot `lane.env`/`bot.json` keys and `data/*.json` plaintext key
+- API keys live in an encrypted `.env`-formatted vault (`data/vault/vault.json`,
+  directory `data/vault/` mode 700, file mode 600): AES-256-GCM with a
+  per-entry random nonce, auth tag and versioned envelope; the 32-byte machine
+  key is `data/vault/key` (mode 600), or injected via `BOTWS_VAULT_KEY`, or
+  system libsecret. Zero plaintext secrets are written to disk. Existing bot `lane.env`/`bot.json` keys and `data/*.json` plaintext key
   fields are migrated (with a backup) at migration time; external
   `~/.config/opencode/env` and `~/.hermes/.env` are imported into the vault and
   read **through** it by `core/lanes.mjs` — those external files are left in
   place for other tools.
 - Bots get spawn-time injection and a runtime broker (`vault_use`) that runs an
-  allowlisted outbound HTTP request or child command with the secret injected
-  server-side and returns only sanitized output. Reading/printing values is
+  allowlisted outbound HTTP request or an operator-declared exec template
+  (`data/vault/exec.json`, array or `{ "templates": [...] }` of
+  `{ name, command (absolute path), args, envName, cwd?: "workspace" }`; the
+  child gets only a small env passlist plus the one injected secret) with the
+  secret injected server-side and returns only sanitized output. Arbitrary
+  bot-supplied commands are refused. `/api/vault/use` and `/api/vault` require
+  the per-bot broker token (HMAC-SHA256 of the vault key over
+  `bot-broker:<botId>`, sent as `x-botws-bot-token` with `x-botws-bot-id`),
+  which the MCP child derives locally from the same key file. Reading/printing values is
   refused; per-bot allowlists live in `bot.json`; `scrub()` redacts vault values
   from logs, errors, transcripts and WS frames; audit records bot/name/time/why/
   target without values. **Settings → Vault** lists names/last-used/allowlist

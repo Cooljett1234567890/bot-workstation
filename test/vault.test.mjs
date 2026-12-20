@@ -139,31 +139,141 @@ test("broker http blocks loopback/private destinations unless explicitly allowli
   assert.doesNotMatch(String(allowed.error || ""), /blocked/i);
 });
 
-test("broker exec injects env only, scrubs stdout/stderr, enforces workspace cwd", async () => {
+test("broker exec is template-only, injects env only, scrubs output, confines cwd", async () => {
+  const root = tmp(); const home = tmp();
+  process.env.BW_LEAK_CANARY = "must-not-reach-child";
+  const templates = {
+    echo: {
+      command: process.execPath,
+      args: ["-e", "console.log('out:' + process.env.API_KEY); console.error('err:' + process.env.API_KEY); console.log('keys:' + Object.keys(process.env).sort().join(',')); console.log('cwd:' + process.cwd())"],
+      envName: "API_KEY",
+    },
+    leaky: { command: process.execPath, args: ["-e", "0"], envName: "bad-name" },
+    rel: { command: "node", args: ["-e", "0"], envName: "API_KEY" },
+    other: { command: "/bin/cat", args: ["/tmp/data/bots/bot_b/lane.env"], envName: "API_KEY" },
+  };
+  try {
+    const v = makeVault(root, home, { execTemplates: templates });
+    v.set("API_KEY", SENTINEL);
+    const bot = { id: "bot_a", vault: ["API_KEY"] };
+
+    const arbitrary = await v.useSecret({
+      botId: "bot_a", bot, name: "API_KEY",
+      action: { type: "exec", command: process.execPath, args: ["-e", "console.log(process.env.API_KEY)"] },
+    });
+    assert.equal(arbitrary.ok, false);
+    assert.match(arbitrary.error, /operator-declared template/);
+
+    const r = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", why: "print test", action: { type: "exec", template: "echo" } });
+    assert.equal(r.ok, true);
+    assert.ok(!r.stdout.includes(SENTINEL));
+    assert.ok(!r.stderr.includes(SENTINEL));
+    assert.ok(r.stdout.includes("[REDACTED]"));
+    assert.ok(r.stdout.includes("keys:"));
+    assert.ok(!r.stdout.includes("BW_LEAK_CANARY"), "child must not inherit arbitrary parent env");
+    const childKeys = (r.stdout.split("\n").find((l) => l.startsWith("keys:")) || "").slice(5).split(",");
+    assert.ok(childKeys.includes("API_KEY"));
+    assert.ok(childKeys.includes("BOTWS_BOT_ID"));
+    assert.ok(r.stdout.includes(`cwd:${path.join(root, "bots", "bot_a", "workspace")}`));
+
+    const missing = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "exec", template: "nope" } });
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /template not found/);
+
+    const rel = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "exec", template: "rel" } });
+    assert.equal(rel.ok, false);
+    assert.match(rel.error, /absolute path/);
+
+    const badEnv = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "exec", template: "leaky" } });
+    assert.equal(badEnv.ok, false);
+    assert.match(badEnv.error, /invalid exec template envName/);
+
+    const other = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "exec", template: "other" } });
+    assert.equal(other.ok, false);
+    assert.match(other.error, /isolation guard/);
+  } finally {
+    delete process.env.BW_LEAK_CANARY;
+  }
+  // Templates may also be declared by the operator on disk at data/vault/exec.json.
+  const root2 = tmp(); const home2 = tmp();
+  fs.mkdirSync(path.join(root2, "vault"), { recursive: true });
+  fs.writeFileSync(path.join(root2, "vault", "exec.json"), JSON.stringify({
+    templates: { plain: { command: process.execPath, args: ["-e", "console.log('ok:' + (process.env.TOKEN === process.env.DUMMY ? 'same' : 'set'))"], envName: "DUMMY" } },
+  }));
+  const v2 = makeVault(root2, home2);
+  v2.set("DUMMY", "dummy-template-value");
+  const disk = await v2.useSecret({ botId: "bot_a", bot: { id: "bot_a", vault: ["DUMMY"] }, name: "DUMMY", action: { type: "exec", template: "plain" } });
+  assert.equal(disk.ok, true);
+  assert.match(disk.stdout, /ok:set/);
+});
+
+test("broker token is deterministic per bot and allowlist supports wildcard", async () => {
   const root = tmp(); const home = tmp();
   const v = makeVault(root, home);
-  v.set("API_KEY", SENTINEL);
-  const bot = { id: "bot_a", vault: ["API_KEY"] };
-  const r = await v.useSecret({
-    botId: "bot_a", bot, name: "API_KEY", why: "print test",
-    action: { type: "exec", command: process.execPath, args: ["-e", "console.log('out:' + process.env.API_KEY); console.error('err:' + process.env.API_KEY)"] },
-  });
-  assert.equal(r.ok, true);
-  assert.ok(!r.stdout.includes(SENTINEL));
-  assert.ok(!r.stderr.includes(SENTINEL));
-  assert.ok(r.stdout.includes("[REDACTED]"));
-  const escape = await v.useSecret({
-    botId: "bot_a", bot, name: "API_KEY",
-    action: { type: "exec", command: process.execPath, args: ["-e", "0"], cwd: "../../.." },
-  });
-  assert.equal(escape.ok, false);
-  assert.match(escape.error, /outside/);
-  const other = await v.useSecret({
-    botId: "bot_a", bot, name: "API_KEY",
-    action: { type: "exec", command: "cat", args: ["/tmp/data/bots/bot_b/lane.env"] },
-  });
-  assert.equal(other.ok, false);
-  assert.match(other.error, /isolation guard/);
+  v.set("A_KEY", "dummy-a");
+  v.set("B_KEY", "dummy-b");
+  const t1 = v.brokerToken("bot_a");
+  const t2 = v.brokerToken("bot_a");
+  const t3 = v.brokerToken("bot_b");
+  assert.equal(t1, t2);
+  assert.notEqual(t1, t3);
+  assert.match(t1, /^[A-Za-z0-9_-]{43}$/);
+  const all = await v.useSecret({ botId: "bot_wild", bot: { id: "bot_wild", vault: ["*"] }, name: "B_KEY", action: { type: "exec" } });
+  // allowlist accepted B_KEY (fails later for missing template, not allowlist)
+  assert.doesNotMatch(String(all.error || ""), /allowlist/);
+  const allowed = v.allowlistFor({ id: "bot_x", vault: ["A_KEY"] });
+  const filtered = v.list().filter((x) => allowed.includes(x.name));
+  assert.deepEqual(filtered.map((x) => x.name), ["A_KEY"]);
+  assert.deepEqual(v.allowlistFor({ id: "bot_y", vault: ["*"] }).sort(), ["A_KEY", "B_KEY"]);
+});
+
+test("scrubText redacts encoded forms (base64, base64url, hex, url-encoded, short values)", () => {
+  const root = tmp(); const home = tmp();
+  const v = makeVault(root, home);
+  const secret = "encoded-secret-value-77";
+  v.set("ENC_KEY", secret);
+  v.set("SHORT_KEY", "xy");
+  try {
+    const b64 = Buffer.from(secret, "utf8").toString("base64");
+    const b64url = Buffer.from(secret, "utf8").toString("base64url");
+    const hex = Buffer.from(secret, "utf8").toString("hex");
+    const url = encodeURIComponent(secret + "/+=");
+    v.set("SLASH_KEY", secret + "/+=");
+    for (const form of [secret, b64, b64.replace(/=+$/, ""), b64url, hex, Buffer.from(secret + "/+=").toString("hex"), url, encodeURIComponent(secret + "/+=")]) {
+      const out = scrub(`prefix ${form} suffix`);
+      assert.ok(!out.includes(form), `leaked form ${form}`);
+    }
+    const out2 = v.scrubText ? v.scrubText("value=xy") : scrub("value=xy");
+    assert.equal(out2, "value=[REDACTED]");
+  } finally {
+    v._unregister?.();
+  }
+});
+
+test("migration reports conflicts without clobbering, scopes bot secrets, keeps mcps refs", () => {
+  const root = tmp(); const home = tmp();
+  fs.mkdirSync(path.join(root, "bots", "bot_c"), { recursive: true });
+  fs.writeFileSync(path.join(root, "bots", "bot_c", "lane.env"), `SHARED_KEY=from-lane\nFRESH_KEY=fresh-dummy\n`);
+  fs.writeFileSync(path.join(root, "bots", "bot_c", "bot.json"), JSON.stringify({ id: "bot_c", name: "C", apiKey: "BOTJSON-C-DUMMY", vault: [] }, null, 2));
+  fs.writeFileSync(path.join(root, "mcps.json"), JSON.stringify({ mcpServers: { extra: { command: "x", env: { API_TOKEN: "MCP-DUMMY-TOKEN", PLAIN: "visible" } } } }, null, 2));
+  const v = makeVault(root, home);
+  v.set("SHARED_KEY", "already-in-vault");
+  const res = v.migrate();
+  assert.equal(v.get("SHARED_KEY"), "already-in-vault");
+  assert.ok(res.conflicts.some((c) => c.name === "SHARED_KEY" && c.kept === "vault"));
+  assert.equal(v.get("FRESH_KEY"), "fresh-dummy");
+  assert.equal(v.get("API_TOKEN"), "MCP-DUMMY-TOKEN");
+  assert.equal(v.get("BOT_BOT_C_API_KEY"), "BOTJSON-C-DUMMY");
+  const botJson = JSON.parse(fs.readFileSync(path.join(root, "bots", "bot_c", "bot.json"), "utf8"));
+  assert.equal(botJson.apiKey, undefined);
+  assert.ok(botJson.vault.includes("BOT_BOT_C_API_KEY"));
+  const mcps = JSON.parse(fs.readFileSync(path.join(root, "mcps.json"), "utf8"));
+  assert.equal(mcps.mcpServers.extra.env.API_TOKEN, "$API_TOKEN");
+  assert.equal(mcps.mcpServers.extra.env.PLAIN, "visible");
+  // second run is idempotent
+  const again = v.migrate();
+  assert.deepEqual(again.imported, []);
+  assert.deepEqual(again.removed, []);
 });
 
 test("global scrub() redacts registered vault values", () => {
@@ -192,7 +302,7 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   const v = makeVault(root, home);
   const res = v.migrate();
   assert.ok(res.imported.includes("TOKENROUTER_API_KEY"));
-  assert.ok(res.imported.includes("API_KEY"));
+  assert.ok(res.imported.includes("BOT_BOT_A_API_KEY"));
   assert.ok(res.imported.includes("GROQ_API_KEY"));
   assert.ok(res.removed.some((p) => p.endsWith("lane.env")));
   assert.ok(res.removed.some((p) => p.endsWith("bot.json")));
@@ -203,6 +313,7 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   const botJson = fs.readFileSync(path.join(root, "bots", "bot_a", "bot.json"), "utf8");
   assert.ok(!botJson.includes("BOTJSON-SENTINEL-3"));
   assert.ok(botJson.includes("vault"));
+  assert.ok(JSON.parse(botJson).vault.includes("BOT_BOT_A_API_KEY"));
   const voice = JSON.parse(fs.readFileSync(path.join(root, "voice.json"), "utf8"));
   assert.equal(voice.groqApiKey, undefined);
   assert.equal(voice.voice, "x");
@@ -213,7 +324,7 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   assert.ok(fs.existsSync(path.join(home, ".hermes", ".env")));
   assert.equal(v.get("TOKENROUTER_API_KEY"), SENTINEL);
   assert.equal(v.get("OTHER_KEY"), "other-dummy-2");
-  assert.equal(v.get("API_KEY"), "BOTJSON-SENTINEL-3");
+  assert.equal(v.get("BOT_BOT_A_API_KEY"), "BOTJSON-SENTINEL-3");
   assert.equal(v.get("GROQ_API_KEY"), "VOICE-SENTINEL-4");
   assert.ok(res.backupDir && fs.existsSync(res.backupDir));
   for (const f of fs.readdirSync(res.backupDir)) {

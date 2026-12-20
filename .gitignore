@@ -24,3 +24,4 @@ data/
 # reference clones (licenses in refs/*/README-PROVENANCE.md) — never vendored
 refs/rakazo/
 refs/openbot/
+.dev.pid

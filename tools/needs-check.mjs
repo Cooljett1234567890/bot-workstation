@@ -170,7 +170,8 @@ async function click(selector) {
   const deliverables = await api(`/api/deliveries?botId=${botId}`);
   const rec1 = (deliverables.data?.deliveries || []).find((x) => x.id === slowId);
   check("Stop clears Working now", !!stopped);
-  check("Stop really stops backend queue", (q2.data?.items?.length || q2.data?.queue?.length || 0) === 0 && !q2.data?.running, JSON.stringify(q2.data).slice(0, 160));
+  const qstate = q2.data?.queue || q2.data || {};
+  check("Stop really stops backend queue", Array.isArray(qstate.items) && qstate.items.length === 0 && !qstate.running, JSON.stringify(q2.data).slice(0, 160));
   check("Stop failed the in-flight delivery", rec1 && rec1.state === "failed", rec1?.state || "missing");
 
   // 2) Unread appears, click jumps to the message and marks read.

@@ -200,3 +200,42 @@ test("overlap skip vs queue and timeout", async () => {
   await s3.tick(new Date(tClock));
   assert.ok(await waitFor(() => s3.get(tr.id).lastStatus === "timeout", 800));
 });
+
+test("restart recovers orphaned unfinished start entries as interrupted errors", async () => {
+  const dir = tmp();
+  const startAt = new Date(2026, 11, 19, 12, 0, 0).getTime();
+  const restartAt = startAt + 70_000;
+  const file = path.join(dir, "routines.json");
+  const historyDir = path.join(dir, "history");
+  const s1 = createScheduler({ file, historyDir, now: () => startAt, runRoutine: async () => ({ ok: true }) });
+  const r = s1.create({ botId: "bot_1", name: "Nightly", prompt: "do it", schedule: { type: "every", minutes: 5 }, enabled: false });
+  const deliveryId = `rt_${r.id}_${new Date(startAt).toISOString().replace(/[^A-Za-z0-9]/g, "")}`;
+  fs.mkdirSync(historyDir, { recursive: true });
+  fs.writeFileSync(path.join(historyDir, `${r.id}.jsonl`), JSON.stringify({
+    event: "start", routineId: r.id, deliveryId, slot: new Date(startAt).toISOString(), trigger: "schedule", at: new Date(startAt).toISOString(),
+  }) + "\n");
+  // Persist a stuck "running" status too, as if the process died mid-run.
+  const routinesFile = JSON.parse(fs.readFileSync(file, "utf8"));
+  routinesFile.routines[0].lastStatus = "running";
+  routinesFile.routines[0].lastRunAt = new Date(startAt).toISOString();
+  fs.writeFileSync(file, JSON.stringify(routinesFile, null, 2));
+
+  const events = [];
+  const s2 = createScheduler({ file, historyDir, now: () => restartAt, runRoutine: async () => ({ ok: true }), onEvent: (ev) => events.push(ev) });
+  const got = s2.get(r.id);
+  assert.equal(got.lastStatus, "error");
+  assert.equal(got.lastResult, "interrupted (server restarted)");
+  const hist = s2.history(r.id);
+  const finish = hist.find((e) => e.event === "finish" && e.deliveryId === deliveryId);
+  assert.ok(finish, "synthetic finish entry written");
+  assert.equal(finish.status, "error");
+  assert.equal(finish.summary, "interrupted (server restarted)");
+  assert.equal(finish.finishedAt, new Date(restartAt).toISOString());
+  assert.ok(events.some((e) => e.kind === "routine-run" && e.entry?.deliveryId === deliveryId));
+  const persisted = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(persisted.routines[0].lastStatus, "error");
+  // Reloading a third time must not duplicate the synthetic finish.
+  const s3 = createScheduler({ file, historyDir, now: () => restartAt, runRoutine: async () => ({ ok: true }) });
+  const finishes = s3.history(r.id).filter((e) => e.event === "finish" && e.deliveryId === deliveryId);
+  assert.equal(finishes.length, 1);
+});

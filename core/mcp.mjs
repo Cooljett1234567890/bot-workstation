@@ -2,7 +2,8 @@
 // DevTools) plus the bot network. Per-bot toggles; nothing else is installed here.
 import path from "node:path";
 import fs from "node:fs";
-import { ensure } from "./util.mjs";
+import { ensure, DATA } from "./util.mjs";
+import { vaultLaneEnv } from "./vault.mjs";
 
 const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
 const CHROME_MCP_BIN = path.join(ROOT, "node_modules/.bin/chrome-devtools-mcp");
@@ -85,10 +86,28 @@ export function wiringFor(bot, paths) {
     };
   }
   // The user's own MCP servers, if they add any later (data/mcps.json).
+  // Secret env values are stored as "$NAME" references resolved through the vault.
   try {
-    const extra = JSON.parse(fs.readFileSync(path.join(ROOT, "data/mcps.json"), "utf8"));
+    const extra = JSON.parse(fs.readFileSync(path.join(DATA, "mcps.json"), "utf8"));
+    let vaultEnv = null;
     for (const [name, srv] of Object.entries(extra.mcpServers || {})) {
-      if (bot.mcps?.includes(name)) servers[name] = srv;
+      if (!bot.mcps?.includes(name)) continue;
+      const cloned = { ...srv };
+      if (srv && srv.env && typeof srv.env === "object") {
+        const env = {};
+        for (const [k, raw] of Object.entries(srv.env)) {
+          const m = typeof raw === "string" && raw.match(/^\$([A-Z][A-Z0-9_]*)$/);
+          if (m) {
+            if (!vaultEnv) { try { vaultEnv = vaultLaneEnv() || {}; } catch { vaultEnv = {}; } }
+            const val = vaultEnv[m[1]] ?? process.env[m[1]];
+            if (val !== undefined) env[k] = String(val);
+          } else if (raw !== undefined && raw !== null) {
+            env[k] = String(raw);
+          }
+        }
+        cloned.env = env;
+      }
+      servers[name] = cloned;
     }
   } catch {}
   return servers;

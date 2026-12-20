@@ -308,7 +308,42 @@ export function createScheduler({ file, historyDir, runRoutine, now, setTimer, c
         routines.push(r);
       } catch {}
     }
-    for (const r of routines) loadHistory(r.id);
+    let recovered = false;
+    for (const r of routines) {
+      const arr = loadHistory(r.id);
+      const finished = new Set();
+      for (const e of arr) if (e.event === "finish" && e.deliveryId) finished.add(e.deliveryId);
+      const orphans = [];
+      for (const e of arr) {
+        if (e.event === "start" && e.deliveryId && !finished.has(e.deliveryId) && !orphans.some((o) => o.deliveryId === e.deliveryId)) {
+          orphans.push(e);
+        }
+      }
+      const nowIso = isoOf(nowFn);
+      for (const o of orphans) {
+        const finish = appendHistory(r.id, {
+          event: "finish", routineId: r.id, deliveryId: o.deliveryId, slot: o.slot, trigger: o.trigger || "schedule",
+          at: o.at, finishedAt: nowIso, status: "error", summary: "interrupted (server restarted)",
+          durationMs: Math.max(0, msOf(nowFn) - msOf(nowFn, o.at)),
+        });
+        r.lastRunAt = o.at;
+        r.lastStatus = "error";
+        r.lastResult = "interrupted (server restarted)";
+        r.updatedAt = nowIso;
+        recovered = true;
+        emit({ kind: "routine-run", id: r.id, entry: finish });
+      }
+      if (r.lastStatus === "running" && !orphans.length) {
+        r.lastStatus = "error";
+        r.lastResult = "interrupted (server restarted)";
+        r.updatedAt = nowIso;
+        recovered = true;
+      }
+    }
+    if (recovered) {
+      persist();
+      emit({ kind: "routines", routines: routines.map((r) => ({ ...r })) });
+    }
   }
 
   function nextRun(routine, after = nowFn()) {

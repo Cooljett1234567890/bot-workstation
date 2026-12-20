@@ -2,8 +2,18 @@
 // ever seeing their values. vault_list returns names only; vault_use asks the
 // core to inject a secret into an outbound HTTP request or child command env and
 // returns only the scrubbed response. Requests to read/print a value are refused.
+import { vaultBrokerToken } from "../vault.mjs";
+
 const CORE = process.env.BOTWS_CORE || "http://127.0.0.1:" + (process.env.BOTWS_PORT || "7787");
 const BOT_ID = process.env.BOTWS_BOT_ID || "unknown";
+
+function authHeaders() {
+  try {
+    return { "x-botws-bot-id": BOT_ID, "x-botws-bot-token": vaultBrokerToken(BOT_ID) };
+  } catch {
+    return {};
+  }
+}
 
 const TOOLS = [
   {
@@ -12,7 +22,7 @@ const TOOLS = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => {
       try {
-        const r = await fetchJson(CORE + "/api/vault", { method: "GET" });
+        const r = await fetchJson(CORE + "/api/vault", { method: "GET", headers: authHeaders() });
         const names = (r.secrets || []).map((s) => s.name);
         return text(JSON.stringify({ names, note: "Values are never available to read; use vault_use." }, null, 2));
       } catch (e) {
@@ -58,6 +68,7 @@ const TOOLS = [
       try {
         const r = await fetchJson(CORE + "/api/vault/use", {
           method: "POST",
+          headers: authHeaders(),
           body: JSON.stringify({ botId: BOT_ID, name, action, why: why || "bot request" }),
         });
         if (r?.ok === false) {

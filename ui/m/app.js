@@ -32,6 +32,7 @@ const state = {
   expiryTimer: null,
   pairing: false,
   artifactLoading: false,
+  modalSeq: 0,
 };
 
 function $(sel, el = document) { return el.querySelector(sel); }
@@ -1107,11 +1108,6 @@ function handleWsMessage(ev) {
         }
         applyDelivery({ ...rec, id });
       });
-      for (const [id, p] of state.pending) {
-        if (!seen.has(id) && ids.length === 0) {
-          // No sync answer detail: leave pending for a later reconnect/sync.
-        }
-      }
       state.syncIds = [];
       break;
     }
