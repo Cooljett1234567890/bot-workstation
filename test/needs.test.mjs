@@ -65,7 +65,7 @@ test("symlinks cannot escape a bot workspace or attachment root", (t) => {
   assert.throws(() => resolveArtifactPath({ dataDir: root, bot, relPath: "leak.png", kind: "attachment" }), /outside attachment/);
 });
 
-test("artifact listing is cached until a bot's files change", (t) => {
+test("artifact listing is cached until a bot's files change", async (t) => {
   const { root, dir, bot } = tmpBot(t);
   const file = path.join(dir, "workspace", "one.txt");
   fs.writeFileSync(file, "v1");
@@ -77,6 +77,18 @@ test("artifact listing is cached until a bot's files change", (t) => {
   fs.writeFileSync(path.join(dir, "workspace", "two.txt"), "v2");
   const third = listArtifacts({ dataDir: root, bots: [bot] });
   assert.equal(third.artifacts.length, 2);
+  // In-place edit of a file in a nested directory must invalidate the cache.
+  fs.mkdirSync(path.join(dir, "workspace", "nested"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "workspace", "nested", "deep.txt"), "deep-v1");
+  const deep1 = listArtifacts({ dataDir: root, bots: [bot] });
+  const deepItem1 = deep1.artifacts.find((a) => a.name === "deep.txt");
+  assert.ok(deepItem1);
+  await new Promise((r) => setTimeout(r, 20));
+  fs.writeFileSync(path.join(dir, "workspace", "nested", "deep.txt"), "deep-v2-edited");
+  const deep2 = listArtifacts({ dataDir: root, bots: [bot] });
+  const deepItem2 = deep2.artifacts.find((a) => a.name === "deep.txt");
+  assert.notEqual(deepItem2.mtime, deepItem1.mtime);
+  assert.notEqual(deepItem2.size, deepItem1.size);
   // New conversation jsonl with attachment invalidates the cache for that bot.
   fs.writeFileSync(path.join(dir, "attachments", "att.txt"), "hello");
   fs.writeFileSync(path.join(dir, "conversations", "c_2.jsonl"), JSON.stringify({

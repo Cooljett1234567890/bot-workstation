@@ -257,23 +257,46 @@ test("migration reports conflicts without clobbering, scopes bot secrets, keeps 
   fs.writeFileSync(path.join(root, "bots", "bot_c", "bot.json"), JSON.stringify({ id: "bot_c", name: "C", apiKey: "BOTJSON-C-DUMMY", vault: [] }, null, 2));
   fs.writeFileSync(path.join(root, "mcps.json"), JSON.stringify({ mcpServers: { extra: { command: "x", env: { API_TOKEN: "MCP-DUMMY-TOKEN", PLAIN: "visible" } } } }, null, 2));
   const v = makeVault(root, home);
-  v.set("SHARED_KEY", "already-in-vault");
+  v.set("BOT_BOT_C_SHARED_KEY", "already-in-vault");
   const res = v.migrate();
-  assert.equal(v.get("SHARED_KEY"), "already-in-vault");
-  assert.ok(res.conflicts.some((c) => c.name === "SHARED_KEY" && c.kept === "vault"));
-  assert.equal(v.get("FRESH_KEY"), "fresh-dummy");
+  assert.equal(v.get("BOT_BOT_C_SHARED_KEY"), "already-in-vault");
+  assert.ok(res.conflicts.some((c) => c.name === "BOT_BOT_C_SHARED_KEY" && c.kept === "vault"));
+  // A conflicting lane.env must stay on disk so this bot's credential is not lost.
+  assert.equal(fs.existsSync(path.join(root, "bots", "bot_c", "lane.env")), true);
+  assert.equal(v.get("BOT_BOT_C_FRESH_KEY"), "fresh-dummy");
   assert.equal(v.get("API_TOKEN"), "MCP-DUMMY-TOKEN");
   assert.equal(v.get("BOT_BOT_C_API_KEY"), "BOTJSON-C-DUMMY");
   const botJson = JSON.parse(fs.readFileSync(path.join(root, "bots", "bot_c", "bot.json"), "utf8"));
   assert.equal(botJson.apiKey, undefined);
   assert.ok(botJson.vault.includes("BOT_BOT_C_API_KEY"));
+  assert.ok(botJson.vault.includes("BOT_BOT_C_FRESH_KEY"));
   const mcps = JSON.parse(fs.readFileSync(path.join(root, "mcps.json"), "utf8"));
   assert.equal(mcps.mcpServers.extra.env.API_TOKEN, "$API_TOKEN");
   assert.equal(mcps.mcpServers.extra.env.PLAIN, "visible");
-  // second run is idempotent
+  // second run is idempotent (only the unresolved source conflict reports again)
   const again = v.migrate();
   assert.deepEqual(again.imported, []);
   assert.deepEqual(again.removed, []);
+});
+
+test("migration scopes lane.env per bot so identical key names keep separate values", () => {
+  const root = tmp(); const home = tmp();
+  for (const [id, key] of [["bot_c", "key-c-dummy"], ["bot_d", "key-d-dummy"]]) {
+    fs.mkdirSync(path.join(root, "bots", id), { recursive: true });
+    fs.writeFileSync(path.join(root, "bots", id, "lane.env"), `API_KEY=${key}\n`);
+    fs.writeFileSync(path.join(root, "bots", id, "bot.json"), JSON.stringify({ id, name: id, vault: [] }, null, 2));
+  }
+  const v = makeVault(root, home);
+  const res = v.migrate();
+  assert.equal(v.get("BOT_BOT_C_API_KEY"), "key-c-dummy");
+  assert.equal(v.get("BOT_BOT_D_API_KEY"), "key-d-dummy");
+  assert.equal(v.has("API_KEY"), false);
+  assert.ok(res.removed.some((p) => p.includes("bot_c") && p.endsWith("lane.env")));
+  assert.ok(res.removed.some((p) => p.includes("bot_d") && p.endsWith("lane.env")));
+  for (const id of ["bot_c", "bot_d"]) {
+    const bj = JSON.parse(fs.readFileSync(path.join(root, "bots", id, "bot.json"), "utf8"));
+    assert.ok(bj.vault.includes(`BOT_${id.toUpperCase()}_API_KEY`));
+  }
 });
 
 test("global scrub() redacts registered vault values", () => {
@@ -301,7 +324,8 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   fs.writeFileSync(path.join(home, ".hermes", ".env"), `HERMES_TOKEN=HERMES-SENTINEL-6\n`);
   const v = makeVault(root, home);
   const res = v.migrate();
-  assert.ok(res.imported.includes("TOKENROUTER_API_KEY"));
+  assert.ok(res.imported.includes("BOT_BOT_A_TOKENROUTER_API_KEY"));
+  assert.ok(res.imported.includes("BOT_BOT_A_OTHER_KEY"));
   assert.ok(res.imported.includes("BOT_BOT_A_API_KEY"));
   assert.ok(res.imported.includes("GROQ_API_KEY"));
   assert.ok(res.removed.some((p) => p.endsWith("lane.env")));
@@ -322,8 +346,8 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   assert.equal(v.has("TOKEN_HASH"), false);
   assert.ok(fs.existsSync(path.join(home, ".config", "opencode", "env")));
   assert.ok(fs.existsSync(path.join(home, ".hermes", ".env")));
-  assert.equal(v.get("TOKENROUTER_API_KEY"), SENTINEL);
-  assert.equal(v.get("OTHER_KEY"), "other-dummy-2");
+  assert.equal(v.get("BOT_BOT_A_TOKENROUTER_API_KEY"), SENTINEL);
+  assert.equal(v.get("BOT_BOT_A_OTHER_KEY"), "other-dummy-2");
   assert.equal(v.get("BOT_BOT_A_API_KEY"), "BOTJSON-SENTINEL-3");
   assert.equal(v.get("GROQ_API_KEY"), "VOICE-SENTINEL-4");
   assert.ok(res.backupDir && fs.existsSync(res.backupDir));
@@ -346,7 +370,7 @@ test("migration imports lane.env, bot.json, data json and external env; removes 
   assert.deepEqual(again.imported, []);
   assert.deepEqual(again.removed, []);
   const env = v.laneEnv();
-  assert.equal(env.TOKENROUTER_API_KEY, SENTINEL);
+  assert.equal(env.BOT_BOT_A_TOKENROUTER_API_KEY, SENTINEL);
   assert.equal(env.EXT_API_KEY, "EXT-SENTINEL-5");
   assert.equal(env.HERMES_TOKEN, "HERMES-SENTINEL-6");
 });

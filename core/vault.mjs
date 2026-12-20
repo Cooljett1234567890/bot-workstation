@@ -12,6 +12,9 @@ import { execFileSync, spawn } from "node:child_process";
 import { DATA, ensure, scrub, addSecretScrubber, log } from "./util.mjs";
 
 const NAME_RE = /^[A-Z][A-Z0-9_]*$/;
+function botIdToken(id) { return String(id || "").replace(/[^A-Za-z0-9]+/g, "_").toUpperCase() || "BOT"; }
+export function botSecretScope(id) { return `BOT_${botIdToken(id)}`.slice(0, 48); }
+export function botScopedSecretName(id, name) { return `${botSecretScope(id)}_${name}`; }
 const SECRET_KEY_RE = /api[_-]?key|token|secret|password|passwd|credential/i;
 const MAX_BODY = 64 * 1024;
 const MAX_AUDIT = 2000;
@@ -117,7 +120,7 @@ function isPrivateHost(host) {
   return false;
 }
 
-export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllowHosts, execTemplates } = {}) {
+export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllowHosts, execTemplates, registerScrubber } = {}) {
   const root = path.resolve(dataDir || DATA);
   const home = homeDir || os.homedir();
   const envHosts = String(process.env.BOTWS_VAULT_HTTP_ALLOW_HOSTS || "").split(",").map(normalizeHost).filter(Boolean);
@@ -489,11 +492,27 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     }
   }
 
+  function normalizeTemplates(raw) {
+    if (Array.isArray(raw)) {
+      const out = {};
+      for (const tpl of raw) {
+        if (tpl && typeof tpl === "object" && typeof tpl.name === "string" && tpl.name) out[tpl.name] = tpl;
+      }
+      return out;
+    }
+    if (raw && typeof raw === "object") {
+      if (Array.isArray(raw.templates)) return normalizeTemplates(raw.templates);
+      if (raw.templates && typeof raw.templates === "object") return raw.templates;
+      return raw;
+    }
+    return {};
+  }
+
   function execTemplatesConfig() {
-    if (execTemplates && typeof execTemplates === "object") return execTemplates;
+    if (execTemplates && typeof execTemplates === "object") return normalizeTemplates(execTemplates);
     try {
       const raw = JSON.parse(fs.readFileSync(path.join(vaultDir, "exec.json"), "utf8"));
-      return raw && typeof raw === "object" ? raw.templates || raw : {};
+      return normalizeTemplates(raw);
     } catch {
       return {};
     }
@@ -609,15 +628,15 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     const conflicts = [];
 
     const importValue = (name, value, source = "import") => {
-      if (!NAME_RE.test(name)) return false;
-      if (typeof value !== "string" || !value.trim()) return false;
+      if (!NAME_RE.test(name)) return "invalid";
+      if (typeof value !== "string" || !value.trim()) return "invalid";
       const val = value.trim();
       if (has(name)) {
-        if (get(name) === val) return false;
+        if (get(name) === val) return "same";
         conflicts.push({ name, source, kept: "vault" });
-        return false;
+        return "conflict";
       }
-      try { set(name, val); imported.push(name); return true; } catch { return false; }
+      try { set(name, val); imported.push(name); return "imported"; } catch { return "invalid"; }
     };
 
     // 1. per-bot lane.env
@@ -625,6 +644,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     try {
       botDirs = fs.readdirSync(path.join(root, "bots"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(root, "bots", d.name));
     } catch {}
+    const botLaneAdds = new Map();
     for (const dir of botDirs) {
       const p = path.join(dir, "lane.env");
       let text = null;
@@ -633,8 +653,22 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
       const env = parseEnv(text);
       const keys = Object.keys(env);
       if (!keys.length) continue;
-      changes.push({ label: path.relative(root, p), abs: p, kind: "delete" });
-      for (const k of keys) importValue(k, env[k], path.relative(root, p));
+      // lane.env is per-bot, so scope its names to the bot. Two bots can hold
+      // different values for e.g. API_KEY without ever sharing or clobbering.
+      // Never delete a source file whose secret conflicted with an existing
+      // vault entry: the pre-existing vault value would otherwise silently
+      // replace this bot's working credential after migration.
+      const botId = path.basename(dir);
+      const scoped = [];
+      let allSafe = true;
+      for (const k of keys) {
+        const scopedName = botScopedSecretName(botId, k);
+        const st = importValue(scopedName, env[k], path.relative(root, p));
+        if (st === "conflict" || st === "invalid") allSafe = false;
+        else scoped.push(scopedName);
+      }
+      if (scoped.length) botLaneAdds.set(botId, scoped);
+      if (allSafe) changes.push({ label: path.relative(root, p), abs: p, kind: "delete" });
     }
 
     // 2. per-bot bot.json
@@ -645,17 +679,23 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
       if (!obj) continue;
       const hits = [];
       collectSecretFields(obj, hits);
-      if (!hits.length) continue;
-      const botId = path.basename(dir).replace(/[^A-Za-z0-9]+/g, "_").toUpperCase() || "BOT";
-      const scope = `BOT_${botId}`.slice(0, 48);
+      const botId = path.basename(dir);
+      const laneAdds = botLaneAdds.get(botId) || [];
+      if (!hits.length && !laneAdds.length) continue;
+      let changed = false;
       for (const h of hits) {
-        h.envName = `${scope}_${h.envName}`;
-        importValue(h.envName, h.value, path.relative(root, p));
-        if (h.parent && typeof h.parent === "object") delete h.parent[h.key];
+        h.envName = botScopedSecretName(botId, h.envName);
+        const st = importValue(h.envName, h.value, path.relative(root, p));
+        if (st === "conflict" || st === "invalid") continue; // keep the source field intact
+        if (h.parent && typeof h.parent === "object") { delete h.parent[h.key]; changed = true; }
         if (!Array.isArray(obj.vault)) obj.vault = [];
-        if (!obj.vault.includes(h.envName)) obj.vault.push(h.envName);
+        if (!obj.vault.includes(h.envName)) { obj.vault.push(h.envName); changed = true; }
       }
-      changes.push({ label: path.relative(root, p), abs: p, kind: "write", content: JSON.stringify(obj, null, 2) });
+      for (const name of laneAdds) {
+        if (!Array.isArray(obj.vault)) obj.vault = [];
+        if (!obj.vault.includes(name)) { obj.vault.push(name); changed = true; }
+      }
+      if (changed) changes.push({ label: path.relative(root, p), abs: p, kind: "write", content: JSON.stringify(obj, null, 2) });
     }
 
     // 3. data/*.json (top level only, skip vault itself and app-managed mobile
@@ -679,7 +719,8 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
         // Already a vault reference (e.g. "$API_TOKEN"): leave it alone so re-running
         // migrate is a no-op.
         if (isMcps && typeof h.value === "string" && /^\$[A-Z][A-Z0-9_]*$/.test(h.value)) continue;
-        importValue(h.envName, h.value, path.relative(root, p));
+        const st = importValue(h.envName, h.value, path.relative(root, p));
+        if (st === "conflict" || st === "invalid") continue; // keep the source value intact
         if (isMcps) {
           // Keep the env name as a reference the MCP wiring resolves from the vault.
           if (h.parent && typeof h.parent === "object") { h.parent[h.key] = `$${h.envName}`; changed = true; }
@@ -696,7 +737,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     for (const { path: srcPath, env } of parseExternal()) {
       for (const [name, value] of Object.entries(env)) {
         if (!value) continue;
-        if (importValue(name, value, srcPath)) externalNames.push(name);
+        if (importValue(name, value, srcPath) === "imported") externalNames.push(name);
       }
     }
 
@@ -748,8 +789,8 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     };
   }
 
-  const unregister = addSecretScrubber((s) => scrubText(s));
-  registeredScrubbers.add(unregister);
+  const unregister = registerScrubber === false ? null : addSecretScrubber((s) => scrubText(s));
+  if (unregister) registeredScrubbers.add(unregister);
 
   return {
     dir: vaultDir,
@@ -757,7 +798,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     status, list, names, has, set, remove, get, envText, markUsed,
     allowlistFor, allValues, scrubText, audit, useSecret,
     migrate, laneEnv, valueMap, brokerToken,
-    _unregister: () => { try { unregister(); } catch {} registeredScrubbers.delete(unregister); },
+    _unregister: () => { if (!unregister) return; try { unregister(); } catch {} registeredScrubbers.delete(unregister); },
   };
 }
 
@@ -795,8 +836,14 @@ export const vaultAudit = () => vault().audit();
 export const migrateVault = () => vault().migrate();
 export const vaultLaneEnv = () => vault().laneEnv();
 export const vaultScrubText = (s) => vault().scrubText(s);
+const brokerTokens = new Map();
 export function vaultBrokerToken(botId) {
   // The MCP child must derive the same token without running a migration.
-  const inst = createVault({ dataDir: DATA });
-  return inst.brokerToken(botId);
+  // Never register a scrubber (or decrypt/cache the whole vault) per call.
+  const key = `${DATA}\0${botId}`;
+  if (brokerTokens.has(key)) return brokerTokens.get(key);
+  const inst = createVault({ dataDir: DATA, registerScrubber: false });
+  const tok = inst.brokerToken(botId);
+  brokerTokens.set(key, tok);
+  return tok;
 }

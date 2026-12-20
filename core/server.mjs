@@ -457,7 +457,7 @@ const server = http.createServer(handleRequest);
 
 // A paired mobile token can chat/stop/manage deliveries, never drive the desktop
 // terminal, steering or group/orchestrator actions.
-const MOBILE_WS_KINDS = new Set(["send", "stop", "queue-cancel", "delivery-sync", "delivery-retry", "delivery-dismiss", "approval"]);
+const MOBILE_WS_KINDS = new Set(["send", "stop", "queue-cancel", "delivery-sync", "delivery-retry", "delivery-dismiss"]);
 
 function handleUpgrade(req, socket, { tailnet = false } = {}) {
   const u = new URL(req.url, "http://127.0.0.1");
@@ -826,6 +826,15 @@ async function api(req, res, url) {
   }
 
   // ---- encrypted vault (desktop management; secret values are write-only)
+  const secretViews = (filter = null) => listSecrets()
+    .filter((s) => !filter || filter(s))
+    .map((s) => {
+      const bots = [];
+      for (const b of store.listBots()) {
+        try { if (vaultAllowlistFor(b).includes(s.name)) bots.push({ id: b.id, name: b.name }); } catch {}
+      }
+      return { ...s, bots };
+    });
   if (p === "/api/vault" && req.method === "GET") {
     const hdrBot = String(req.headers["x-botws-bot-id"] || "");
     const hdrTok = String(req.headers["x-botws-bot-token"] || "");
@@ -837,11 +846,11 @@ async function api(req, res, url) {
         return json(res, 401, { error: "broker authentication required" });
       }
       const allowed = vaultAllowlistFor(bot);
-      const secrets = listSecrets().filter((x) => allowed.includes(x.name));
+      const secrets = secretViews((x) => allowed.includes(x.name)).map((s) => ({ ...s, bots: s.bots.filter((b) => b.id === bot.id) }));
       const audit = vaultAudit().filter((x) => x.botId === bot.id).slice(-30);
       return json(res, 200, { ...vaultStatus(), secrets, audit });
     }
-    return json(res, 200, { ...vaultStatus(), secrets: listSecrets(), audit: vaultAudit().slice(-30) });
+    return json(res, 200, { ...vaultStatus(), secrets: secretViews(), audit: vaultAudit().slice(-30) });
   }
   if (p === "/api/vault" && req.method === "POST") {
     try {
@@ -850,6 +859,34 @@ async function api(req, res, url) {
       else return json(res, 400, { error: "name and value required" });
       return json(res, 200, { ok: true, ...vaultStatus(), secrets: listSecrets() });
     } catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  if (p === "/api/vault/secrets" && req.method === "POST") {
+    try {
+      if (!body.name || body.value == null) return json(res, 400, { error: "name and value required" });
+      const name = String(body.name);
+      setSecret(name, String(body.value));
+      const s = listSecrets().find((x) => x.name === name);
+      return json(res, 200, { ok: true, secret: { name, updatedAt: s?.updatedAt || null } });
+    } catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+  }
+  if (p === "/api/vault/audit" && req.method === "GET") {
+    return json(res, 200, { audit: vaultAudit().slice(-100) });
+  }
+  m = p.match(/^\/api\/vault\/secrets\/([^/]+)$/);
+  if (m) {
+    const name = decodeURIComponent(m[1]);
+    if (req.method === "PUT") {
+      try {
+        if (body.value == null) return json(res, 400, { error: "value required" });
+        setSecret(name, String(body.value));
+        const s = listSecrets().find((x) => x.name === name);
+        return json(res, 200, { ok: true, secret: { name, updatedAt: s?.updatedAt || null } });
+      } catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+    }
+    if (req.method === "DELETE") {
+      try { removeSecret(name); return json(res, 200, { ok: true }); }
+      catch (e) { return json(res, 400, { error: scrub(String(e?.message || e)) }); }
+    }
   }
   m = p.match(/^\/api\/vault\/([^/]+)$/);
   if (m) {

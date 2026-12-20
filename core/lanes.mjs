@@ -3,7 +3,7 @@
 // that is resolved from the user's existing key files at spawn time.
 import fs from "node:fs";
 import { readJson, writeText, ensure } from "./util.mjs";
-import { vaultLaneEnv } from "./vault.mjs";
+import { vaultLaneEnv, botScopedSecretName } from "./vault.mjs";
 
 const HOME = process.env.HOME || "/home/jett";
 
@@ -47,11 +47,16 @@ export function keyAvailability() {
   return { have, fileKeys };
 }
 
-export function resolveKeyEnv(name, botLanePath) {
+export function resolveKeyEnv(name, botLanePath, botId = null) {
   if (!name) return undefined;
   if (process.env[name]) return process.env[name];
   try {
-    const v = vaultLaneEnv()?.[name];
+    const env = vaultLaneEnv() || {};
+    if (botId) {
+      const scoped = env[botScopedSecretName(botId, name)];
+      if (scoped) return scoped;
+    }
+    const v = env[name];
     if (v) return v;
   } catch {}
   if (botLanePath) {

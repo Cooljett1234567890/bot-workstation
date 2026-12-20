@@ -161,9 +161,12 @@ singleton exports bound to `DATA`) provide:
     — server injects the secret (default `Authorization: Bearer <secret>`),
     performs `fetch` with timeout/size limits, returns sanitized
     `{ ok, status, headers, body }`; vault values scrubbed from response.
-  - `{ type: "exec", command, args?, envName?, cwd? }` — spawn without shell in
-    bot workspace, secret in child env only, returns sanitized
-    `{ ok, code, stdout, stderr }`; all vault values scrubbed.
+  - `{ type: "exec", template }` — runs an operator-declared template
+    (`data/vault/exec.json`, object map or array of `{ name, command, args?,
+    envName?, timeoutMs? }`) without shell in the bot workspace; the secret is
+    in the child env only and the child gets a small env passlist; returns
+    sanitized `{ ok, code, stdout, stderr }`; all vault values scrubbed.
+    Arbitrary bot-supplied commands and cwd overrides are refused.
 - `audit()` and audit log `data/vault/audit.jsonl` (who/when/why/name/target,
   never values; append-only, scrubbed).
 - `migrate()` idempotent import: `data/bots/*/lane.env`, secret-like fields in
@@ -172,7 +175,9 @@ singleton exports bound to `DATA`) provide:
   external files are left untouched and read through the vault). Before
   modifying any data file, write encrypted backups under `data/vault/backups/`
   (0600); after import remove plaintext secret values/files from `data/`.
-  `migrate()` returns `{ imported, removed, backupDir, external }` with names
+  Per-bot `lane.env` and `bot.json` keys are scoped as `BOT_<BOTID>_<NAME>`;
+  conflicting values never overwrite vault entries and keep the source file.
+  `migrate()` returns `{ imported, removed, backupDir, external, conflicts }` with names
   only, never values.
 - `scrubText(s)` / `allValues()` and registration with `util.addSecretScrubber`
   so `scrub()` and `log()` redact every vault value.

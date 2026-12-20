@@ -242,22 +242,11 @@ export function createDeliveryStore({ dir, notify, now } = {}) {
     return arr.map(cleanRecord);
   }
 
-  function reconcile(id, botId) {
-    const rec = find(id, botId);
-    if (!rec) return null;
-    const has = Boolean(rec.state === "sending" && (rec._hasUserMessage || false));
-    const out = reconcileRecord(rec, has);
-    if (out.record.state !== rec.state) {
-      return transition(id, out.record.state, { acceptedAt: out.record.acceptedAt || null }, botId);
-    }
-    return cleanRecord(rec);
-  }
-
   return {
     dir: baseDir,
     create, get, find, list, transition, update,
     markSending, markAccepted, markReplied, markFailed,
-    retry, dismiss, load, flush, reconcile,
+    retry, dismiss, load, flush,
     setNotifier, fileFor,
   };
 }

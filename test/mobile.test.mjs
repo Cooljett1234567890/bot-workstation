@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { createMobile, qrSvg, rateLimit, createRateLimiter } from "../core/mobile.mjs";
 
 function tmpDir(t) {
@@ -199,7 +200,7 @@ test("disabling mobile clears pairing codes and blocks exchange", (t) => {
   assert.throws(() => m.exchange(p2.code), (err) => err.code === "INVALID_CODE" && err.status === 400);
 });
 
-test("qrSvg is deterministic, differs by payload, and includes a quiet zone", () => {
+test("qrSvg is deterministic, differs by payload, and includes a quiet zone", (t) => {
   const a1 = qrSvg("https://box.tailnet.ts.net/m/#pair=ABCD2345");
   const a2 = qrSvg("https://box.tailnet.ts.net/m/#pair=ABCD2345");
   const b = qrSvg("https://box.tailnet.ts.net/m/#pair=WXYZ6789");
@@ -233,6 +234,23 @@ test("qrSvg is deterministic, differs by payload, and includes a quiet zone", ()
     assert.ok(maxY + 1 <= size - 4);
     // Finder pattern starts at the first non-quiet row/column.
     assert.ok(cells.some(([, xs, ys]) => Number(xs) === 4 && Number(ys) === 4));
+  }
+
+  // Real readers must decode the generated QR payloads (quiet zone included).
+  const dir = tmpDir(t);
+  for (const payload of [
+    "https://box.tailnet.ts.net/m/#pair=ABCD2345",
+    "HELLO",
+    `https://example.com/${"x".repeat(120)}`,
+  ]) {
+    const svg = path.join(dir, `qr-${crypto.randomBytes(4).toString("hex")}.svg`);
+    const png = svg.replace(/\.svg$/, ".png");
+    fs.writeFileSync(svg, qrSvg(payload));
+    const rsvg = spawnSync("rsvg-convert", ["-w", "480", "-o", png, svg], { encoding: "utf8" });
+    assert.equal(rsvg.status, 0, rsvg.stderr || "rsvg-convert failed");
+    const dec = spawnSync("zbarimg", ["--quiet", "--raw", png], { encoding: "utf8" });
+    assert.equal(dec.status, 0, dec.stderr || "zbarimg failed to decode QR");
+    assert.equal(dec.stdout.trim(), payload);
   }
 });
 

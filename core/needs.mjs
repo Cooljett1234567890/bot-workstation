@@ -152,6 +152,19 @@ function attachmentRefsForBot(botId, dataDir = DATA) {
 
 const artifactScanCache = new Map(); // dataDir -> Map(botId -> { sig, items })
 
+function scanTreeSig(rootDir, base, out) {
+  let entries = [];
+  try { entries = fs.readdirSync(rootDir, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) {
+    const p = path.join(rootDir, e.name);
+    let st;
+    try { st = fs.lstatSync(p); } catch { continue; }
+    const rel = path.relative(base, p);
+    out.push(`${rel}:${st.mtimeMs}:${st.size}`);
+    if (e.isDirectory() && !e.isSymbolicLink()) scanTreeSig(p, base, out);
+  }
+}
+
 function artifactScanSig(dataDir, botId) {
   const dirs = [
     path.join(dataDir, "bots", botId, "workspace"),
@@ -162,15 +175,11 @@ function artifactScanSig(dataDir, botId) {
   for (const d of dirs) {
     try {
       const st = fs.statSync(d);
-      parts.push(`${st.mtimeMs}:${st.size}`);
+      const walk = [`root:${st.mtimeMs}:${st.size}`];
+      scanTreeSig(d, d, walk);
+      parts.push(walk.sort().join(","));
     } catch { parts.push("-"); }
   }
-  try {
-    const cdir = dirs[2];
-    const convos = fs.readdirSync(cdir).filter((f) => f.endsWith(".jsonl"))
-      .map((f) => { try { const st = fs.statSync(path.join(cdir, f)); return `${f}:${st.mtimeMs}:${st.size}`; } catch { return f; } });
-    parts.push(convos.sort().join(","));
-  } catch {}
   return parts.join("|");
 }
 

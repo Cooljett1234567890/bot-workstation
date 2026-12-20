@@ -125,7 +125,6 @@ async function click(selector) {
   const conv = `c_needs_${stamp}`;
   const unreadId = `m_needs_${stamp}`;
   const unreadText = `UNREAD-${stamp}`;
-  fs.appendFileSync(path.join(convosDir, `${conv}.jsonl`), JSON.stringify({ kind: "message", id: unreadId, role: "assistant", text: unreadText, at: new Date().toISOString(), conversationId: conv }) + "\n");
 
   const wsUrl = await connect();
   ws = new WebSocket(wsUrl);
@@ -143,6 +142,10 @@ async function click(selector) {
   await waitFor("window.__appReady === true", 10000);
   await sleep(600);
   check("desktop UI ready", !!(await evalJs("window.__appReady === true")));
+  // Append the fixture reply only after boot: the new scratch bot is auto-selected
+  // on load, and opening a conversation with an assistant message marks it read.
+  // Writing it after boot leaves the fixture conversation unread.
+  fs.appendFileSync(path.join(convosDir, `${conv}.jsonl`), JSON.stringify({ kind: "message", id: unreadId, role: "assistant", text: unreadText, at: new Date().toISOString(), conversationId: conv }) + "\n");
 
   // Open the drawer.
   await click("#side-needs");

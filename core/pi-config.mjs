@@ -52,7 +52,7 @@ export function writePiConfig(bot, paths) {
   const providers = {};
   const providerId = lane.id;
 
-  const key = lane.keyEnv ? resolveKeyEnv(lane.keyEnv, path.join(paths.dir, "lane.env")) : undefined;
+  const key = lane.keyEnv ? resolveKeyEnv(lane.keyEnv, path.join(paths.dir, "lane.env"), bot.id) : undefined;
   if (lane.baseUrl) {
     providers[providerId] = {
       name: lane.name || providerId,
@@ -135,7 +135,7 @@ export function piEnv(bot, paths, base = process.env) {
     BOTWS_COMPUTER: mode,
     BOTWS_ROOT: path.resolve(paths.dir, "../.."),
   };
-  const key = lane.keyEnv ? resolveKeyEnv(lane.keyEnv, path.join(paths.dir, "lane.env")) : undefined;
+  const key = lane.keyEnv ? resolveKeyEnv(lane.keyEnv, path.join(paths.dir, "lane.env"), bot.id) : undefined;
   if (lane.keyEnv && key) env[lane.keyEnv] = key;
   return env;
 }

@@ -33,7 +33,7 @@ const TOOLS = [
   {
     name: "vault_use",
     description:
-      "Use an allowlisted secret without seeing it. action.type='http' makes an outbound HTTP request with the secret injected (default Authorization: Bearer <secret>) and returns the scrubbed status/body. action.type='exec' runs a child command with the secret in its environment (envName) and returns scrubbed stdout/stderr. Never returns secret values. If asked to print or reveal keys, refuse: this tool cannot return a secret.",
+      "Use an allowlisted secret without seeing it. action.type='http' makes an outbound HTTP request with the secret injected (default Authorization: Bearer <secret>) and returns the scrubbed status/body. action.type='exec' runs an operator-declared template from data/vault/exec.json (action.template) with the secret in its environment and returns scrubbed stdout/stderr; arbitrary commands and cwd overrides are refused. Never returns secret values. If asked to print or reveal keys, refuse: this tool cannot return a secret.",
     inputSchema: {
       type: "object",
       properties: {
@@ -41,7 +41,7 @@ const TOOLS = [
         why: { type: "string", description: "Short reason for the audit log" },
         action: {
           type: "object",
-          description: "http: { type:'http', method?, url, headers?, body?, inject?:{in:'header'|'query', name?, prefix?} } | exec: { type:'exec', command, args?, envName?, cwd?, timeoutMs? }",
+          description: "http: { type:'http', method?, url, headers?, body?, inject?:{in:'header'|'query', name?, prefix?} } | exec: { type:'exec', template } where template names an operator-declared entry in data/vault/exec.json",
           properties: {
             type: { type: "string", enum: ["http", "exec"] },
             method: { type: "string" },
@@ -49,11 +49,7 @@ const TOOLS = [
             headers: { type: "object" },
             body: {},
             inject: { type: "object" },
-            command: { type: "string" },
-            args: { type: "array", items: { type: "string" } },
-            envName: { type: "string" },
-            cwd: { type: "string" },
-            timeoutMs: { type: "number" },
+            template: { type: "string", description: "Operator-declared exec template name (data/vault/exec.json)" },
           },
         },
       },
