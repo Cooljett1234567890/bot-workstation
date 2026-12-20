@@ -1756,11 +1756,7 @@ function renderNeedsBadge() {
     const b = S.needs?.blocked?.length || 0;
     const w = S.needs?.working?.length || 0;
     const u = S.needs?.unread?.length || 0;
-    const bits = [];
-    if (b) bits.push(`${b} blocked`);
-    if (w) bits.push(`${w} working`);
-    if (u) bits.push(`${u} unread`);
-    sub.textContent = bits.length ? bits.join(" · ") : "Nothing waiting";
+    sub.textContent = (b || w || u) ? "Live across all bots" : "Nothing waiting";
   }
 }
 
@@ -1797,7 +1793,7 @@ function botName(botId) {
   return S.bots.find((b) => b.id === botId)?.name || "Unknown bot";
 }
 
-function needsCardEl({ cls = "", tag = "", tagCls = "", who = "", when = "", text = "", meta = "", clickable = false, onClick = null }) {
+function needsCardEl({ cls = "", tag = "", tagCls = "", who = "", when = "", text = "", meta = "", metaCls = "", clickable = false, onClick = null }) {
   const card = el("div", `needs-card ${cls}${clickable ? " clickable" : ""}`);
   const top = el("div", "needs-card-top");
   if (who) top.appendChild(el("span", "needs-who", who));
@@ -1805,16 +1801,16 @@ function needsCardEl({ cls = "", tag = "", tagCls = "", who = "", when = "", tex
   if (when) top.appendChild(el("span", "needs-when", relTime(when) || when));
   card.appendChild(top);
   if (text) card.appendChild(el("div", "needs-text clamp", text));
-  if (meta) card.appendChild(el("div", "needs-meta", meta));
+  if (meta) card.appendChild(el("div", "needs-meta" + (metaCls ? " " + metaCls : ""), meta));
   if (clickable && onClick) card.onclick = onClick;
   return card;
 }
 
-function needsSection(body, title, items, renderer, count = items.length) {
+function needsSection(body, title, items, renderer, count = items.length, tone = "") {
   if (!items.length) return;
   const sec = el("section", "needs-section");
   const head = el("div", "needs-section-title");
-  head.append(el("span", "", title), el("span", "n", String(count)));
+  head.append(el("span", "", title), el("span", "n" + (tone ? " " + tone : ""), String(count)));
   sec.appendChild(head);
   const list = el("div", "needs-list");
   for (const item of items) list.appendChild(renderer(item));
@@ -1837,7 +1833,7 @@ function renderNeeds() {
   if (blocked.length) {
     const sec = el("section", "needs-section");
     const head = el("div", "needs-section-title");
-    head.append(el("span", "", "Blocked & waiting"), el("span", "n", String(blocked.length)));
+    head.append(el("span", "", "Blocked"), el("span", "n danger", String(blocked.length)));
     sec.appendChild(head);
     const list = el("div", "needs-list");
     for (const item of blocked) {
@@ -1860,7 +1856,7 @@ function renderNeeds() {
         card = needsCardEl({
           cls: "blocked", tag: stopped ? "stopped" : "send failed", tagCls: stopped ? "warn" : "err",
           who: item.botName || botName(item.botId), when: item.failedAt || item.at || item.updatedAt || item.createdAt,
-          text: item.text || "", meta: stopped ? "Stopped before a reply was sent" : (item.error || "Delivery failed"),
+          text: item.text || "", meta: stopped ? "Stopped before a reply was sent" : (item.error || "Delivery failed"), metaCls: stopped ? "warn" : "err",
         });
         const actions = el("div", "needs-actions");
         const retry = el("button", "needs-btn primary", "Retry");
@@ -1888,7 +1884,7 @@ function renderNeeds() {
           cls: "blocked", tag: item.kind === "routine-failed" ? "routine failed" : "blocked", tagCls: "err",
           who: item.botName || botName(item.botId), when: item.at || item.createdAt || item.lastRunAt,
           text: item.name || item.title || "Routine failed",
-          meta: item.summary || item.error || item.lastResult || "",
+          meta: item.summary || item.error || item.lastResult || "", metaCls: "err",
         });
         const actions = el("div", "needs-actions");
         const open = el("button", "needs-btn", "Open chat");
@@ -1927,14 +1923,13 @@ function renderNeeds() {
     actions.appendChild(stop);
     card.appendChild(actions);
     return card;
-  });
+  }, (n.working || []).length, "accent");
 
   // 3. Unread assistant replies.
-  needsSection(body, "Unread replies", n.unread || [], (item) => {
+  needsSection(body, "Unread", n.unread || [], (item) => {
     const card = needsCardEl({
       cls: "unread", tag: "unread", tagCls: "info", who: item.botName || botName(item.botId), when: item.at,
       text: item.text || item.preview || "(reply)",
-      meta: "Click to jump to the reply",
       clickable: true,
       onClick: async () => {
         const conv = item.conversationId || S.conversation;
@@ -1945,13 +1940,13 @@ function renderNeeds() {
       },
     });
     return card;
-  });
+  }, (n.unread || []).length, "accent");
 
   // 4. Rooms: group chats / goal threads with bot statuses.
   if ((n.rooms || []).length) {
     const sec = el("section", "needs-section");
     const head = el("div", "needs-section-title");
-    head.append(el("span", "", "Rooms"), el("span", "n", String(n.rooms.length)));
+    head.append(el("span", "", "Rooms & goals"), el("span", "n", String(n.rooms.length)));
     sec.appendChild(head);
     const list = el("div", "needs-list");
     for (const room of n.rooms) {
@@ -1982,7 +1977,9 @@ function renderNeeds() {
     for (const a of n.artifacts) {
       const btn = el("button", "needs-artifact");
       btn.type = "button";
-      btn.append(el("b", "", a.name || a.relPath || "file"), el("span", "", `${botName(a.botId)} · ${a.size != null ? fmtSize(a.size) : ""}`));
+      const title = el("b", "");
+      title.append(el("span", "art-pill", artifactGlyph(a)), el("span", "art-name", a.name || a.relPath || "file"));
+      btn.append(title, el("span", "", `${botName(a.botId)} · ${a.size != null ? fmtSize(a.size) : ""}`));
       btn.onclick = () => openArtifactModal(a);
       grid.appendChild(btn);
     }
@@ -2001,6 +1998,11 @@ async function decideApproval(id, decision) {
     toast(decision === "allow" ? "Approved" : "Denied");
   } catch (err) { toast(String(err?.message || err), "err"); }
   loadNeeds();
+}
+
+function artifactGlyph(a) {
+  const ext = String(a?.name || a?.relPath || "").toLowerCase().split(".").pop();
+  return ext && ext !== String(a?.name || a?.relPath || "").toLowerCase() ? ext.slice(0, 4).toUpperCase() : "FILE";
 }
 
 function openArtifactModal(a) {
@@ -2134,10 +2136,11 @@ async function openRoutineDialog(existing = null) {
       const maxLabel = el("label"); maxLabel.append("Max runtime (seconds)", maxIn);
       const statusLabel = el("label"); statusLabel.append("Status");
       const checkLabel = el("span"); checkLabel.className = "rf-check";
-      const enabledIn = document.createElement("input");
-      enabledIn.type = "checkbox"; enabledIn.checked = draft.enabled;
-      enabledIn.onchange = () => { draft.enabled = enabledIn.checked; };
-      checkLabel.append(enabledIn, "Enabled");
+      const enabledText = el("span", "", "Enabled");
+      const enabledBtn = el("button", "set-switch" + (draft.enabled ? " on" : ""));
+      enabledBtn.type = "button"; enabledBtn.setAttribute("aria-label", "Routine enabled"); enabledBtn.innerHTML = "<span></span>";
+      enabledBtn.onclick = () => { draft.enabled = !draft.enabled; enabledBtn.classList.toggle("on", draft.enabled); };
+      checkLabel.append(enabledText, enabledBtn);
       statusLabel.append(checkLabel);
       row3.append(maxLabel, statusLabel);
       form.appendChild(row3);
@@ -2174,6 +2177,7 @@ async function openRoutineDialog(existing = null) {
           },
         },
       ] : []),
+      { label: "Cancel", ghost: true, onClick: () => true },
       {
         label: r.id ? "Save" : "Create routine", primary: true, onClick: async () => {
           if (!draft.botId) { toast("Pick a bot.", "err"); return false; }
@@ -2219,31 +2223,34 @@ async function renderVaultPane(r) {
   } else {
     h += `<div class="set-card set-pad"><b>Master key</b><p>Backed by ${escapeHtml(status.keySource || "system keychain")}. Values are encrypted with AES-256-GCM and never shown again after saving.</p></div>`;
   }
-  h += `<div class="set-sec">Add or replace a secret</div>
+  h += `<div class="set-sec vault-sec">Add or replace a secret</div>
     <div class="set-card vault-form">
-      <input name="name" type="text" placeholder="OPENAI_API_KEY" autocomplete="off" spellcheck="false" aria-label="Secret name" />
-      <input name="value" type="password" placeholder="Value (write-only)" autocomplete="new-password" aria-label="Secret value" />
+      <label class="vault-field vault-field-name"><span>Secret name</span><input name="name" type="text" placeholder="OPENAI_API_KEY" autocomplete="off" spellcheck="false" aria-label="Secret name" /></label>
+      <label class="vault-field vault-field-value"><span>Value (write-only)</span><input name="value" type="password" placeholder="Paste a value" autocomplete="new-password" aria-label="Secret value" /></label>
       <button class="set-btn" data-vault-add>Save secret</button>
     </div>`;
-  h += `<div class="set-sec">Secrets (${secrets.length}) — names only</div><div class="set-card" id="vault-secret-list">`;
+  h += `<div class="set-sec vault-sec">Secrets (${secrets.length}) — names only</div><div class="set-card" id="vault-secret-list">`;
   if (!secrets.length) h += `<div class="set-pad"><p>No secrets stored yet.</p></div>`;
   for (const s of secrets) {
     h += `<div class="vault-row" data-name="${escapeHtml(s.name)}">
       <div class="v-main"><div class="v-name">${escapeHtml(s.name)}</div>
-        <div class="v-meta">updated ${fmt(s.updatedAt)} · last used ${fmt(s.lastUsedAt)} · allowlist: ${escapeHtml(allowedFor(s.name))}</div></div>
+        <div class="v-meta">updated ${fmt(s.updatedAt)} · last used ${fmt(s.lastUsedAt)}</div>
+        <div class="v-allow">allowlist: <b>${escapeHtml(allowedFor(s.name))}</b></div></div>
       <button class="set-btn vault-del" data-vault-del="${escapeHtml(s.name)}">Delete</button>
     </div>`;
   }
   h += `</div>`;
-  h += `<div class="set-sec">Per-bot allowlist</div><div class="set-card" id="vault-allowlist">`;
+  h += `<div class="set-sec vault-sec">Per-bot allowlist</div><div class="set-card" id="vault-allowlist">`;
   if (!bots.length) h += `<div class="set-pad"><p>No bots yet.</p></div>`;
   for (const b of bots) {
     const list = Array.isArray(b.vault) ? b.vault : Array.isArray(b.secrets) ? b.secrets : [];
-    h += `<div class="vault-row" data-bot="${escapeHtml(b.id)}">
+    h += `<div class="vault-row allow-row" data-bot="${escapeHtml(b.id)}">
       <div class="v-main"><div class="v-name" style="font-family:inherit">${escapeHtml(b.name || b.id)}</div>
         <div class="v-meta">Secret names this bot may use via vault_use, comma separated, or * for all.</div></div>
-      <input class="mobile-input vault-allow-input" type="text" value="${escapeHtml(list.join(", "))}" placeholder="e.g. GROQ_API_KEY" aria-label="Allowlist for ${escapeHtml(b.name || b.id)}" />
-      <button class="set-btn" data-allow-save="${escapeHtml(b.id)}">Save allowlist</button>
+      <div class="vault-allow-edit">
+        <input class="mobile-input vault-allow-input" type="text" value="${escapeHtml(list.join(", "))}" placeholder="e.g. GROQ_API_KEY" aria-label="Allowlist for ${escapeHtml(b.name || b.id)}" />
+        <button class="set-btn" data-allow-save="${escapeHtml(b.id)}">Save allowlist</button>
+      </div>
     </div>`;
   }
   h += `</div><div class="set-tail"></div>`;
@@ -2299,20 +2306,19 @@ async function renderMobilePane(r) {
   const port = location.port || "7787";
   const base = st.urls?.[0] || `http://${ip}:${port}/m/`;
   let h = `<div class="set-title">Mobile access</div>`;
-  h += `<div class="set-card set-pad">
+  h += `<div class="set-card set-pad mobile-card">
       <div class="set-trow mobile-long"><div><b>Phone access (Tailscale only)</b>
         <p>Off by default. Binds a second listener on your tailnet IP only — never the public internet. Token required on every request.</p></div>
-        <button class="set-switch ${st.enabled ? "on" : ""}" id="mobile-toggle" aria-label="Enable phone access"><span></span></button></div>
-      <div class="v-meta" style="padding-top:8px">Status: ${st.enabled ? (st.listening ? "listening on the tailnet" : "enabled (tailnet interface not bound)") : "off"} · Tailscale IP ${escapeHtml(ip)}</div>
+        <button class="set-switch mobile-switch ${st.enabled ? "on" : ""}" id="mobile-toggle" aria-label="Enable phone access"><span></span></button></div>
+      <div class="mobile-status"><span class="mobile-live ${st.enabled ? "" : "off"}"><i></i>${st.enabled ? (st.listening ? "Live" : "Enabled") : "Off"}</span><span>${st.enabled ? (st.listening ? "listening on the tailnet" : "enabled (tailnet interface not bound)") : "tailnet listener not bound"} · Tailscale IP ${escapeHtml(ip)}</span></div>
     </div>`;
   if (st.enabled) {
-    h += `<div class="set-sec">Pair a phone</div><div class="set-card set-pad">
+    h += `<div class="mobile-sec-row"><div class="set-sec mobile-sec">Pair a phone</div><button class="set-btn mobile-pair-btn" id="mobile-pair">Pair new device</button></div><div class="set-card set-pad mobile-card">
       <div class="set-trow mobile-long"><div><b>One-time pairing code</b><p>Open the link on your phone (same tailnet) or scan the QR. Codes are single-use and expire in 5 minutes.</p></div></div>
-      <div class="mobile-actions"><button class="set-btn" id="mobile-pair">Pair new device</button></div>
       <div id="mobile-pair-out"></div>
-      <p class="mobile-ssh">SSH fallback: <code>ssh -L ${port}:127.0.0.1:${port} jett@${escapeHtml(ip)}</code>, then open <code>http://127.0.0.1:${port}/m/</code>.</p>
+      <div class="mobile-ssh"><code>ssh -L ${port}:127.0.0.1:${port} jett@${escapeHtml(ip)}</code><div class="mobile-ssh-note">SSH fallback — then open <code>http://127.0.0.1:${port}/m/</code></div></div>
     </div>`;
-    h += `<div class="set-sec">Sessions (${(st.sessions || []).length})</div><div class="set-card" id="mobile-sessions">`;
+    h += `<div class="set-sec mobile-sec">Sessions (${(st.sessions || []).length})</div><div class="set-card" id="mobile-sessions">`;
     if (!(st.sessions || []).length) h += `<div class="set-pad"><p>No paired devices yet.</p></div>`;
     for (const s of st.sessions || []) {
       h += `<div class="mobile-row"><div class="v-main"><div class="v-name" style="font-family:inherit">${escapeHtml(s.label || "Device")}</div>
@@ -2341,17 +2347,23 @@ async function renderMobilePane(r) {
       const out = await api("/api/mobile/pair", { method: "POST", body: { baseUrl: `http://${ip}:${port}` } });
       const box = r.querySelector("#mobile-pair-out");
       box.innerHTML = "";
+      const row = el("div", "mobile-pair-row");
       if (out.qrSvg) {
         const qr = el("div", "mobile-qr");
         qr.innerHTML = out.qrSvg;
-        box.appendChild(qr);
+        row.appendChild(qr);
       }
-      const code = el("div", "mobile-url", `Code: ${escapeHtml(out.code || "")} — open ${escapeHtml(out.url || "")}`);
-      box.appendChild(code);
-      r.querySelectorAll(".mobile-copy").forEach((n) => n.remove());
+      const info = el("div", "mobile-pair-info");
+      info.append(el("div", "mobile-pair-label", "Scan QR or open link"));
+      info.append(el("div", "mobile-pair-code", escapeHtml(out.code || "")));
+      const urlRow = el("div", "mobile-pair-urlrow");
+      urlRow.append(el("div", "mobile-url", escapeHtml(out.url || "")));
       const copy = el("button", "set-btn mobile-copy", "Copy link");
       copy.onclick = async () => { try { await navigator.clipboard.writeText(out.url || ""); toast("Pairing link copied"); } catch { toast("Copy failed — select the link above", "err"); } };
-      r.querySelector(".mobile-actions")?.appendChild(copy);
+      urlRow.appendChild(copy);
+      info.appendChild(urlRow);
+      row.appendChild(info);
+      box.appendChild(row);
     } catch (e) { toast(String(e?.message || e), "err"); }
     pairBtn.disabled = false;
   };

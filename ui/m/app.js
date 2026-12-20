@@ -424,7 +424,6 @@ function renderNeeds() {
   }
   const n = normalizeNeeds(state.needs);
   state.needs = n;
-  const counts = needsCounts();
   const sections = [];
 
   if (n.blocked.length) {
@@ -441,7 +440,7 @@ function renderNeeds() {
   }
   if (n.unread.length) {
     sections.push(`<section class="section" aria-label="Unread replies">
-      <div class="section-head"><h2 class="section-title">Unread <span class="section-count">${n.unread.length}</span></h2></div>
+      <div class="section-head"><h2 class="section-title">Unread <span class="section-count accent">${n.unread.length}</span></h2></div>
       <div class="card-list">${n.unread.map(renderUnreadCard).join("")}</div>
     </section>`);
   }
@@ -465,13 +464,7 @@ function renderNeeds() {
     </section>`);
   }
 
-  const summary = `<div class="summary-strip">
-    ${counts.blocked ? `<span class="summary-chip danger">${counts.blocked} blocked</span>` : ""}
-    ${counts.working ? `<span class="summary-chip accent">${counts.working} working</span>` : ""}
-    ${counts.unread ? `<span class="summary-chip">${counts.unread} unread</span>` : ""}
-    ${!counts.badge ? `<span class="summary-chip">All clear</span>` : ""}
-  </div>`;
-  view.innerHTML = summary + sections.join("");
+  view.innerHTML = sections.join("");
 }
 
 function renderBlockedCard(b) {
@@ -484,7 +477,7 @@ function renderBlockedCard(b) {
     const detail = b.detail ? `<div class="card-body clamp">${esc(b.detail)}</div>` : "";
     const exp = b.expiresAt ? `<div class="card-sub">expires ${esc(fmtRel(b.expiresAt))}</div>` : "";
     return `<div class="card approval" data-approval-id="${id}">
-      <div class="card-top"><span class="card-title"><span class="kind-tag warn">Approval</span>${title}</span><span class="card-meta">${at}</span></div>
+      <div class="card-top"><span class="card-title"><span class="name-text">${title}</span><span class="kind-tag warn">Approval</span></span><span class="card-meta">${at}</span></div>
       <div class="card-sub">${name}</div>${detail}${exp}
       <div class="card-actions">
         <button type="button" class="btn btn-primary btn-sm" data-action="decide-approval" data-id="${id}" data-decision="allow" aria-label="Allow ${title}">Allow</button>
@@ -496,7 +489,7 @@ function renderBlockedCard(b) {
     const rname = esc(b.name || "Routine");
     const summary = b.summary ? `<div class="card-body clamp">${esc(b.summary)}</div>` : "";
     return `<div class="card blocked">
-      <div class="card-top"><span class="card-title"><span class="kind-tag danger">Routine failed</span>${rname}</span><span class="card-meta">${at}</span></div>
+      <div class="card-top"><span class="card-title"><span class="name-text">${rname}</span><span class="kind-tag danger">Routine failed</span></span><span class="card-meta">${at}</span></div>
       <div class="card-sub">${name}</div>${summary}
       ${b.botId ? `<div class="card-actions"><button type="button" class="btn btn-ghost btn-sm" data-action="open-chat" data-bot-id="${esc(b.botId)}">Open chat</button></div>` : ""}
     </div>`;
@@ -505,7 +498,7 @@ function renderBlockedCard(b) {
   const stopped = b.error === "stopped";
   const error = stopped ? "Stopped before a reply was sent" : esc(b.error || "Delivery failed");
   return `<div class="card blocked">
-    <div class="card-top"><span class="card-title"><span class="kind-tag ${stopped ? "warn" : "danger"}">${stopped ? "Stopped" : "Failed"}</span>${name}</span><span class="card-meta">${at}</span></div>
+    <div class="card-top"><span class="card-title"><span class="name-text">${name}</span><span class="kind-tag ${stopped ? "warn" : "danger"}">${stopped ? "Stopped" : "Failed"}</span></span><span class="card-meta">${at}</span></div>
     ${text ? `<div class="card-quote">${text}</div>` : ""}
     <div class="card-error${stopped ? " warn" : ""}">${error}</div>
     <div class="card-actions">
@@ -521,7 +514,7 @@ function renderWorkingCard(w) {
   const activity = esc(w.activity || "Working…");
   const started = esc(fmtRel(w.startedAt || w.at));
   return `<div class="card working">
-    <div class="card-top"><span class="card-title"><span class="kind-tag accent">Working</span>${name}</span><span class="card-meta">${started}</span></div>
+    <div class="card-top"><span class="card-title"><span class="name-text">${name}</span><span class="kind-tag accent">Working</span></span><span class="card-meta">${started}</span></div>
     <div class="card-body">${activity}</div>
     <div class="card-actions">
       <button type="button" class="btn btn-danger btn-sm" data-action="stop-bot" data-bot-id="${botId}" aria-label="Stop ${name}">Stop</button>
@@ -554,13 +547,19 @@ function renderRoomCard(r) {
   </div>`;
 }
 
+function artifactGlyph(a) {
+  const raw = String(a?.name || a?.relPath || "").toLowerCase();
+  const ext = raw.includes(".") ? raw.split(".").pop() : "";
+  return ext ? ext.slice(0, 4).toUpperCase() : "FILE";
+}
+
 function renderArtifactCard(a) {
   const name = esc(a.name || a.relPath || "Artifact");
   const bot = esc(a.botName || botName(a.botId, a.botId || "Bot"));
   const size = fmtBytes(a.size);
   const kind = a.kind === "attachment" ? "attachment" : "workspace";
   return `<button type="button" class="card clickable artifact-card" data-action="open-artifact" data-bot-id="${esc(a.botId || "")}" data-rel-path="${esc(a.relPath || a.path || "")}" data-name="${name}" data-url="${esc(a.url || "")}" aria-label="Open artifact ${name}">
-    <span class="artifact-icon" aria-hidden="true">▤</span>
+    <span class="artifact-icon" aria-hidden="true">${esc(artifactGlyph(a))}</span>
     <span class="artifact-meta"><span class="artifact-name">${name}</span><span class="artifact-sub">${bot} · ${esc(kind)}${size ? ` · ${esc(size)}` : ""}</span></span>
     <span class="chev" aria-hidden="true">›</span>
   </button>`;
