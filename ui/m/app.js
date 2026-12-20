@@ -2,6 +2,47 @@
 const TOKEN_KEY = "bw_mobile_token";
 const EXP_KEY = "bw_mobile_expires";
 const PENDING_KEY = "bw_mobile_pending";
+const SERVER_KEY = "bw_mobile_server";
+
+// Same asset paths whether the shell is served from the desktop core (/m/) or
+// bundled inside the Android/iOS app (root). A frozen updatable app shell would
+// otherwise pin stale /m/ asset paths after the server moves them.
+const ASSET_BASE = location.pathname.startsWith("/m/") ? "/m/" : "/";
+
+// Bundled native shells (Android APK / iOS IPA) and standalone browsers load the
+// UI from file:// or http://localhost, where the core is NOT on the same origin.
+// Those need an explicit server address; the served PWA at /m/ must not: it is
+// same-origin and the pair link already points at the tailnet host.
+function needsServerAddress() {
+  const h = location.hostname;
+  if (location.protocol === "file:") return true;
+  if (h === "localhost" || h === "127.0.0.1" || h === "::1") {
+    return !location.pathname.startsWith("/m/");
+  }
+  return false;
+}
+
+function normalizeServer(raw) {
+  let v = String(raw || "").trim();
+  if (!v) return "";
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) v = `http://${v}`;
+  let u;
+  try { u = new URL(v); } catch { return ""; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+  if (!u.port && !u.pathname.replace(/\/+$/, "")) u.port = "7787";
+  return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+}
+
+function loadServer() {
+  try { return normalizeServer(localStorage.getItem(SERVER_KEY) || ""); } catch { return ""; }
+}
+
+function saveServer(origin) {
+  try {
+    if (origin) localStorage.setItem(SERVER_KEY, origin);
+    else localStorage.removeItem(SERVER_KEY);
+  } catch {}
+}
 
 const root = document.getElementById("root");
 const toastEl = document.getElementById("toast");
@@ -22,6 +63,7 @@ const state = {
   pending: loadPending(),
   syncIds: [],
   routines: [],
+  server: loadServer(),
   ws: null,
   wsStatus: "offline",
   reconnectAttempt: 0,
@@ -79,13 +121,21 @@ async function parseJson(res) {
   try { return JSON.parse(text); } catch { return { raw: text }; }
 }
 
+// Relative paths stay relative (served PWA, same origin). Bundled shells set
+// state.server, and every absolute /api/… path is then rewritten onto it.
+function withServer(path) {
+  const p = String(path || "");
+  if (!state.server || !p.startsWith("/")) return p;
+  return state.server + p;
+}
+
 async function api(path, { method = "GET", body, auth = true } = {}) {
   const headers = {};
   if (auth && state.token) headers.Authorization = `Bearer ${state.token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(withServer(path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     const err = new Error("Network error");
     err.network = true;
@@ -116,6 +166,10 @@ async function mobilePost(primary, fallback, body) {
     }
     throw err;
   }
+}
+
+function assetUrl(rel) {
+  return ASSET_BASE + String(rel || "").replace(/^\/+/, "");
 }
 
 function saveToken(token, expiresAt) {
@@ -162,7 +216,11 @@ function scheduleExpiryTimer() {
 }
 
 function registerSW() {
+  // Only the served PWA may use a service worker. A bundled shell that never
+  // updates would otherwise freeze the phone on the first installed app.js.
   if (!("serviceWorker" in navigator)) return;
+  if (location.protocol === "file:") return;
+  if (state.server && state.server !== location.origin) return;
   const run = () => navigator.serviceWorker.register("/sw.js").catch(() => {});
   if (document.readyState === "complete") run();
   else window.addEventListener("load", run, { once: true });
@@ -197,12 +255,17 @@ function readPairCode() {
 
 function showPairing({ code = "", error = "", busy = false } = {}) {
   const status = busy ? "Pairing…" : error || "Enter the one-time code shown on your desktop.";
+  const needServer = needsServerAddress();
   root.innerHTML = `<div class="pair-screen">
     <div class="pair-card">
-      <img class="pair-logo" src="/m/icon.svg" alt="">
+      <img class="pair-logo" src="${assetUrl("icon.svg")}" alt="">
       <h1 class="pair-title">Bot Workstation</h1>
       <p class="pair-sub">Pair this device to see needs-you items, approvals, and chats.</p>
       <form id="pair-form" class="pair-form" autocomplete="off">
+        ${needServer ? `<label class="field-label" for="pair-server">Desktop address</label>
+        <input id="pair-server" class="code-input" name="server" type="url" inputmode="url"
+          autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="100.72.155.65:7787"
+          aria-label="Desktop address (Tailscale IP or hostname)" value="${esc(state.server || "")}" ${busy ? "disabled" : ""}>` : ""}
         <label class="field-label" for="pair-code">Pairing code</label>
         <input id="pair-code" class="code-input" name="code" type="text" inputmode="text"
           autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"
@@ -212,7 +275,7 @@ function showPairing({ code = "", error = "", busy = false } = {}) {
         </button>
         <div id="pair-status" class="pair-status ${error ? "err" : ""}" role="status" aria-live="polite">${esc(status)}</div>
       </form>
-      <p class="pair-hint">Open Settings → Mobile access on the desktop app to enable mobile access and generate a code or QR link.</p>
+      <p class="pair-hint">Open Settings → Mobile access on the desktop app to enable mobile access and generate a code or QR link.${needServer ? " The desktop address is the Tailscale IP shown in that same panel (port 7787 by default)." : ""}</p>
     </div>
   </div>`;
   if (!busy) {
@@ -221,14 +284,28 @@ function showPairing({ code = "", error = "", busy = false } = {}) {
   }
 }
 
-async function attemptPair(code) {
+async function attemptPair(code, serverInput) {
   const cleaned = String(code || "").trim();
   if (!cleaned || state.pairing) return;
   state.pairing = true;
   const current = $("#pair-code")?.value || cleaned;
+  if (needsServerAddress()) {
+    const raw = serverInput !== undefined ? serverInput : ($("#pair-server")?.value || "");
+    const origin = normalizeServer(raw);
+    if (!origin) {
+      state.pairing = false;
+      showPairing({ code: current, error: "Enter the desktop address from Settings → Mobile access, e.g. 100.72.155.65:7787" });
+      return;
+    }
+    state.server = origin;
+    saveServer(origin);
+  } else {
+    state.server = "";
+    saveServer("");
+  }
   showPairing({ code: current, busy: true });
   try {
-    const res = await fetch("/api/m/exchange", {
+    const res = await fetch(withServer("/api/m/exchange"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: cleaned.toUpperCase().replace(/[\s-]+/g, "") }),
@@ -270,7 +347,7 @@ function showApp() {
   root.innerHTML = `<div class="app">
     <header class="topbar">
       <div class="topbar-brand">
-        <img class="topbar-logo" src="/m/icon.svg" alt="">
+        <img class="topbar-logo" src="${assetUrl("icon.svg")}" alt="">
         <span class="topbar-title">Bot Workstation</span>
       </div>
       <span id="conn-pill" class="conn offline" role="status" aria-live="polite"><span class="conn-dot"></span><span id="conn-text">Offline</span></span>
@@ -1166,7 +1243,8 @@ function connectWs() {
   state.reconnectTimer = null;
   setConn(state.reconnectAttempt > 0 ? "reconnecting" : "connecting");
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const url = `${proto}//${location.host}/ws?token=${encodeURIComponent(state.token)}`;
+  const host = state.server ? state.server.replace(/^https?:\/\//, "").replace(/\/.*$/, "") : location.host;
+  const url = `${proto}//${host}/ws?token=${encodeURIComponent(state.token)}`;
   let ws;
   try { ws = new WebSocket(url); } catch { scheduleReconnect(); return; }
   state.ws = ws;
@@ -1233,7 +1311,7 @@ async function openArtifact(btn) {
   if (url) {
     candidates.push(url);
     try {
-      const u = new URL(url, location.origin);
+      const u = new URL(url, state.server || location.origin);
       if (u.search) candidates.push(`/api/m/artifacts/open${u.search}`);
     } catch {}
   }
@@ -1252,7 +1330,7 @@ async function openArtifact(btn) {
     let res = null;
     let lastErr = null;
     for (const path of paths) {
-      const r = await fetch(path, { headers: { Authorization: `Bearer ${state.token}` } });
+      const r = await fetch(withServer(path), { headers: { Authorization: `Bearer ${state.token}` } });
       if (r.status === 401) { closeModal(); logout("Session expired. Pair again."); return; }
       if (r.ok) { res = r; break; }
       const data = await parseJson(r);
@@ -1420,6 +1498,12 @@ function onDocumentSubmit(e) {
       input?.focus();
       return;
     }
+    if (needsServerAddress() && !normalizeServer($("#pair-server")?.value || "")) {
+      const s = $("#pair-status");
+      if (s) { s.textContent = "Enter the desktop address, e.g. 100.72.155.65:7787"; s.className = "pair-status err"; }
+      $("#pair-server")?.focus();
+      return;
+    }
     attemptPair(code);
   } else if (e.target?.id === "chat-form") {
     handleChatSubmit(e);
@@ -1453,6 +1537,14 @@ async function init() {
   document.addEventListener("input", onDocumentInput);
   document.addEventListener("keydown", onDocumentKeydown);
   const code = readPairCode();
+  // A server-scoped session is only valid against that server; dropping the
+  // address (e.g. a reinstalled app) must not strand a stale token.
+  if (!needsServerAddress()) {
+    state.server = "";
+    saveServer("");
+  } else if (!state.server) {
+    saveToken("", "");
+  }
   if (!state.token) {
     if (code) attemptPair(code);
     else showPairing();

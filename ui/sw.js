@@ -9,10 +9,13 @@ const APP_SHELL = [
   "/manifest.webmanifest",
 ];
 
+// The shell is served at /m/ by the core; when bundled inside the native app
+// (Android/iOS) the document root is /. Precache relative to the SW scope so
+// both cases work from one file.
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => cache.addAll(APP_SHELL.map((p) => new URL(p, self.registration.scope).href)))
       .catch(() => {})
       .then(() => self.skipWaiting())
   );
@@ -33,26 +36,29 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname === "/ws") return;
 
+  // Keys are scope-relative so the same worker works at /m/ (served PWA) and
+  // at / (bundled app shell).
+  const scope = self.registration.scope;
+  const shellKey = new Request(scope);
+  const cacheable = url.pathname.startsWith("/m/") || url.pathname === "/manifest.webmanifest" || url.pathname === "/sw.js";
+
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const lookup = req.mode === "navigate" ? new Request("/m/") : req;
+    const lookup = req.mode === "navigate" ? shellKey : req;
     const hit = await cache.match(lookup, { ignoreSearch: true });
     // Stale-while-revalidate: serve the cached shell instantly, but always
-    // refresh it in the background so updated /m/app.js and /m/style.css are
+    // refresh it in the background so updated app.js and style.css are
     // picked up instead of freezing at the first-installed version.
     const refresh = fetch(req).then(async (res) => {
-      if (res && res.ok) {
-        const cacheable = url.pathname.startsWith("/m/") || url.pathname === "/manifest.webmanifest" || url.pathname === "/sw.js";
-        if (cacheable) {
-          const key = req.mode === "navigate" ? new Request("/m/") : req;
-          await cache.put(key, res.clone()).catch(() => {});
-        }
+      if (res && res.ok && cacheable) {
+        const key = req.mode === "navigate" ? shellKey : req;
+        await cache.put(key, res.clone()).catch(() => {});
       }
       return res;
     }).catch((err) => {
       if (hit) return hit;
       if (req.mode === "navigate") {
-        return cache.match("/m/").then((shell) => {
+        return cache.match(shellKey).then((shell) => {
           if (shell) return shell;
           throw err;
         });

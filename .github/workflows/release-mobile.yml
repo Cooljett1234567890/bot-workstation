@@ -1,0 +1,299 @@
+name: Build mobile apps (Android APK + iOS IPA)
+
+# Android APKs are built and signed on ubuntu-latest. iOS is compiled on macOS
+# runners: without Apple signing secrets the job still archives a real IPA with
+# code signing skipped (installable via AltStore/Sideloadly after re-signing with
+# a personal Apple ID); with secrets it produces a properly signed IPA.
+#
+# Optional repository secrets:
+#   ANDROID_KEY_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD  -> signed APK
+#   APPLE_IOS_CERTIFICATE_BASE64, APPLE_IOS_CERTIFICATE_PASSWORD,
+#   APPLE_IOS_PROVISIONING_PROFILE_BASE64, APPLE_TEAM_ID          -> signed IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+    paths:
+      - "ui/m/**"
+      - "src-tauri/**"
+      - ".github/workflows/release-mobile.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: Resolve release tag and app version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      release_name: ${{ steps.v.outputs.release_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="${{ github.ref_type == 'tag' && github.ref_name || '' }}"
+          [ -n "$tag" ] || tag="v${version}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "release_name=Bot Workstation v${version}" >> "$GITHUB_OUTPUT"
+
+  # ── Android ────────────────────────────────────────────────────────────────
+  android:
+    name: Android APK
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      # Presence of these decides whether Gradle signs the APK. Kept out of
+      # step-level `if:` (the secrets context is not evaluated there).
+      ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK + NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build packages
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          key: android
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Configure release signing
+        if: env.ANDROID_KEY_BASE64 != ''
+        run: |
+          set -euo pipefail
+          base64 -d <<< "$ANDROID_KEY_BASE64" > "$RUNNER_TEMP/upload-keystore.p12"
+          cat > src-tauri/gen/android/keystore.properties <<EOF
+          keyAlias=$ANDROID_KEY_ALIAS
+          password=$ANDROID_KEY_PASSWORD
+          storeFile=$RUNNER_TEMP/upload-keystore.p12
+          EOF
+          echo "::notice::Signing the release APK with the repository keystore."
+
+      - name: Warn when signing is unavailable
+        if: env.ANDROID_KEY_BASE64 == ''
+        run: echo "::warning::ANDROID_KEY_BASE64 is not set — the APK will be unsigned and must be re-signed before installing."
+
+      - name: Build APK
+        env:
+          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/28.2.13676358
+          CI: true
+        run: |
+          set -euo pipefail
+          # arm64 covers every current phone; armv7 keeps 32-bit devices working.
+          npx tauri android build --apk --target aarch64 armv7
+
+      - name: Collect and verify APK
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          OUT="src-tauri/gen/android/app/build/outputs/apk/universal/release"
+          SRC="$(find src-tauri/gen/android/app/build/outputs/apk -name 'app-universal-release*.apk' | head -1)"
+          test -n "$SRC" || { echo "no APK produced"; find src-tauri/gen/android/app/build/outputs -name '*.apk'; exit 1; }
+          mkdir -p dist
+          APK="dist/BotWorkstation_${VERSION}_android.apk"
+          cp "$SRC" "$APK"
+          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)"
+          if ! "$BT/apksigner" verify "$APK"; then
+            echo "::warning::APK is not signed (missing ANDROID_KEY_BASE64); re-sign before installing."
+          else
+            "$BT/apksigner" verify --print-certs "$APK" | head -3
+          fi
+          sha256sum "$APK" > "$APK.sha256"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*
+          if-no-files-found: error
+
+  # ── iOS ────────────────────────────────────────────────────────────────────
+  ios:
+    name: iOS IPA
+    needs: version
+    # iOS can only be archived on macOS (no cross-compiling from Linux).
+    runs-on: macos-latest
+    env:
+      APPLE_IOS_CERTIFICATE_BASE64: ${{ secrets.APPLE_IOS_CERTIFICATE_BASE64 }}
+      APPLE_IOS_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_IOS_CERTIFICATE_PASSWORD }}
+      APPLE_IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_IOS_PROVISIONING_PROFILE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          key: ios
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Generate the Xcode project
+        run: npx tauri ios init --ci
+
+      - name: Import Apple signing identity
+        if: env.APPLE_IOS_CERTIFICATE_BASE64 != ''
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$APPLE_IOS_CERTIFICATE_BASE64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
+            -P "${APPLE_IOS_CERTIFICATE_PASSWORD:-}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$APPLE_IOS_PROVISIONING_PROFILE_BASE64" | base64 -d \
+            > "$HOME/Library/MobileDevice/Provisioning Profiles/bot-workstation.mobileprovision"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+      - name: Archive iOS app
+        run: |
+          set -euo pipefail
+          # Empty secrets mean "no Apple account": archive unsigned instead of
+          # failing after a long compile.
+          if [ -n "${APPLE_IOS_CERTIFICATE_BASE64}" ]; then
+            npx tauri ios build --ci --target aarch64 --export-method app-store-connect
+          else
+            npx tauri ios build --ci --target aarch64 --no-sign
+          fi
+
+      - name: Collect IPA
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          IPA="$(find src-tauri/gen/apple/build -name '*.ipa' | head -1 || true)"
+          if [ -z "$IPA" ]; then
+            echo "::warning::tauri did not produce an IPA; packaging the .xcarchive payload unsigned."
+            APP="$(find src-tauri/gen/apple/build -path '*.xcarchive/Products/Applications/*.app' -maxdepth 7 | head -1 || true)"
+            test -n "$APP" || { echo "no .app bundle produced"; exit 1; }
+            TMP="$(mktemp -d)"; mkdir -p "$TMP/Payload"; cp -R "$APP" "$TMP/Payload/"
+            ( cd "$TMP" && zip -qry "$OLDPWD/dist/BotWorkstation_${VERSION}_ios.ipa" Payload )
+            IPA="dist/BotWorkstation_${VERSION}_ios.ipa"
+          else
+            cp "$IPA" "dist/BotWorkstation_${VERSION}_ios.ipa"
+            IPA="dist/BotWorkstation_${VERSION}_ios.ipa"
+          fi
+          unzip -tq "$IPA" | tail -1
+          sha256sum "$IPA" > "$IPA.sha256"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: dist/*
+          if-no-files-found: error
+
+  # ── publish ────────────────────────────────────────────────────────────────
+  release:
+    name: Publish to GitHub Releases
+    needs: [version, android, ios]
+    if: ${{ always() && needs.ios.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Make sure the release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+          NAME: ${{ needs.version.outputs.release_name }}
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Desktop bundles plus the mobile companion app.
+
+          ### Mobile
+          - `BotWorkstation_*_android.apk` — Android 7.0+. Sideload it; signed with the release key when `ANDROID_KEY_BASE64` is configured.
+          - `BotWorkstation_*_ios.ipa` — iOS 15+. Unsigned builds install with AltStore/Sideloadly after re-signing with your own Apple ID; signed builds need the Apple secrets.
+          - `*.sha256` — checksums for every asset.
+
+          Pair the app with your desktop from **Settings → Mobile access** (Tailscale only).
+          NOTES
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+                 --title "$NAME" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Upload mobile assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*.apk dist/*.ipa dist/*.sha256)
+          # A failed runner must not leave a half-updated release behind: upload
+          # whatever exists, but fail loudly when a platform produced nothing.
+          if [ ${#files[@]} -eq 0 ]; then echo "no mobile artifacts to upload"; exit 1; fi
+          gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          if [ "${{ needs.android.result }}" != "success" ]; then
+            echo "::error::Android job did not succeed; APK missing from the release."
+          fi
+          if [ "${{ needs.ios.result }}" != "success" ]; then
+            echo "::warning::iOS job did not succeed; IPA missing from the release (macOS runner required)."
+          fi
+
+      - name: Summary
+        run: |
+          {
+            echo "### Mobile release \`${{ needs.version.outputs.tag }}\`"
+            echo
+            echo "| platform | job | result |"
+            echo "| --- | --- | --- |"
+            echo "| Android | android | ${{ needs.android.result }} |"
+            echo "| iOS | ios | ${{ needs.ios.result }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

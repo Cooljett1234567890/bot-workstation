@@ -1291,6 +1291,9 @@ async function staticFile(req, res, url) {
   if (rel.split("/").includes("..")) return json(res, 400, { error: "bad path" });
   if (rel === "/") rel = "/index.html";
   if (rel === "/m") { res.writeHead(302, { location: "/m/" }); return res.end(); }
+  // Relative shell assets (/app.js, /style.css, /icon.svg) resolve from the
+  // document root inside the bundled app but must never shadow the desktop UI.
+  if (rel === "/app.js" || rel === "/style.css" || rel === "/icon.svg") rel = "/m" + rel;
   let abs = path.join(UI_DIR, rel);
   if (!abs.startsWith(UI_DIR)) return json(res, 400, { error: "bad path" });
   if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) abs = path.join(abs, "index.html");
