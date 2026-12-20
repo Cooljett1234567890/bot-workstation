@@ -71,11 +71,22 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # The runner image already ships cmdline-tools and an accepted SDK. The
+      # android-actions/setup-android@v3 step fails on this image version, so
+      # call sdkmanager directly.
       - name: Set up Android SDK + NDK
-        uses: android-actions/setup-android@v3
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | tail -1)"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
       - name: Install Android build packages
-        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+        run: |
+          set -euo pipefail
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" \
+            "build-tools;36.0.0" "ndk;28.2.13676358"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
