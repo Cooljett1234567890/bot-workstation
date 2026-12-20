@@ -427,9 +427,31 @@ export async function botMessage({ from, to, message, waitSeconds = 180 }) {
 }
 
 // ---------------------------------------------------------------- HTTP routing
+// A webpage in the user's browser can always reach 127.0.0.1, so the localhost
+// admin surface must never trust browser context. Browsers attach an Origin
+// header to cross-site requests (and to every WebSocket handshake); native
+// clients (curl, scripts, the Tauri shell) send none. Anything that mutates
+// state must either be same-origin or come without an Origin at all.
+function originAllowed(req) {
+  const o = req.headers.origin;
+  if (!o) return true;
+  const host = String(req.headers.host || "").toLowerCase();
+  const allowed = new Set();
+  if (host) for (const scheme of ["http", "https"]) allowed.add(`${scheme}://${host}`);
+  for (const x of String(process.env.BOTWS_ALLOWED_ORIGINS || "").split(",")) {
+    const v = x.trim().toLowerCase();
+    if (v) allowed.add(v);
+  }
+  return allowed.has(String(o).toLowerCase());
+}
+
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   try {
+    const method = (req.method || "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !originAllowed(req)) {
+      return json(res, 403, { error: "cross-origin request blocked" });
+    }
     if (!isLoopback(req.socket.remoteAddress)) {
       if (url.pathname === "/api/m/exchange" && req.method === "POST") { /* pairing exchange is public (rate-limited + code) */ }
       else if (url.pathname.startsWith("/api/m/")) {
@@ -461,6 +483,12 @@ const MOBILE_WS_KINDS = new Set(["send", "stop", "queue-cancel", "delivery-sync"
 
 function handleUpgrade(req, socket, { tailnet = false } = {}) {
   const u = new URL(req.url, "http://127.0.0.1");
+  // WebSockets have no CORS preflight: without this, any webpage in the user's
+  // browser could open /ws and drive bots (terminal-open + terminal-input is RCE).
+  if (!originAllowed(req)) {
+    try { socket.write("HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\ncross-origin request blocked"); } catch {}
+    return socket.destroy();
+  }
   if (tailnet && !u.pathname.startsWith("/ws")) return socket.destroy();
   const vm = !tailnet && u.pathname.match(/^\/api\/bots\/([^/]+)\/browser\/view$/);
   if (vm) {
@@ -1258,6 +1286,9 @@ const MIME = {
 };
 async function staticFile(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
+  // %-encoded dots survive the tailnet /m allowlist (checked on the raw
+  // pathname) and only become ".." here — reject traversal outright.
+  if (rel.split("/").includes("..")) return json(res, 400, { error: "bad path" });
   if (rel === "/") rel = "/index.html";
   if (rel === "/m") { res.writeHead(302, { location: "/m/" }); return res.end(); }
   let abs = path.join(UI_DIR, rel);

@@ -244,3 +244,75 @@ test("MCP wiring resolves $NAME env refs from the vault", async (t) => {
   assert.equal(servers.vault.command, "node");
   assert.equal(servers.botnet.command, "node");
 });
+
+function rawGet(port, pathUrl) {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect(port, "127.0.0.1");
+    let buf = "";
+    const done = (status) => { sock.destroy(); resolve({ status }); };
+    sock.on("connect", () => sock.write(`GET ${pathUrl} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`));
+    sock.on("data", (d) => {
+      buf += d.toString("latin1");
+      const m = buf.match(/^HTTP\/1\.[01] (\d{3})/);
+      if (m) done(Number(m[1]));
+    });
+    sock.on("error", reject);
+    sock.setTimeout(3000, () => { sock.destroy(); reject(new Error("raw get timeout")); });
+  });
+}
+
+function rawUpgrade(port, pathUrl, origin) {
+  return new Promise((resolve, reject) => {
+    const key = crypto.randomBytes(16).toString("base64");
+    const req = [
+      `GET ${pathUrl} HTTP/1.1`,
+      `Host: 127.0.0.1:${port}`,
+      "Upgrade: websocket",
+      "Connection: Upgrade",
+      `Sec-WebSocket-Key: ${key}`,
+      "Sec-WebSocket-Version: 13",
+      ...(origin ? [`Origin: ${origin}`] : []),
+      "\r\n",
+    ].join("\r\n");
+    const sock = net.connect(port, "127.0.0.1");
+    let buf = "";
+    const done = (status) => { sock.destroy(); resolve({ status }); };
+    sock.on("connect", () => sock.write(req));
+    sock.on("data", (d) => {
+      buf += d.toString("latin1");
+      const m = buf.match(/^HTTP\/1\.[01] (\d{3})/);
+      if (m) done(Number(m[1]));
+    });
+    sock.on("error", reject);
+    sock.setTimeout(3000, () => { sock.destroy(); reject(new Error("upgrade timeout")); });
+  });
+}
+
+test("drive-by browser surface is closed: cross-origin POST and WebSocket upgrades refused", async (t) => {
+  const s = await boot(t);
+  // A webpage drive-by POST (browsers always attach Origin on cross-site posts).
+  const evil = await s.api("POST", "/api/bots", { name: "Evil" }, { origin: "http://evil.example" });
+  assert.equal(evil.status, 403);
+  assert.equal(evil.json.error, "cross-origin request blocked");
+  // Same-origin (the desktop UI is served from this very origin) keeps working.
+  const ok = await s.api("POST", "/api/bots", { name: "Local" }, { origin: `http://127.0.0.1:${s.port}` });
+  assert.equal(ok.status, 200);
+  // Native clients (no Origin header) keep working.
+  const native = await s.api("POST", "/api/bots", { name: "Native" });
+  assert.equal(native.status, 200);
+  // WebSocket: the browser always sends Origin on the handshake — evil refused,
+  // same-origin accepted, native (no Origin) accepted.
+  const evilWs = await rawUpgrade(s.port, "/ws", "http://evil.example");
+  assert.equal(evilWs.status, 403);
+  const goodWs = await rawUpgrade(s.port, "/ws", `http://127.0.0.1:${s.port}`);
+  assert.equal(goodWs.status, 101);
+  const nativeWs = await rawUpgrade(s.port, "/ws", null);
+  assert.equal(nativeWs.status, 101);
+  // %-encoded dot segments cannot escape the /m surface: the WHATWG URL parser
+  // normalizes %2e%2e away, so a tailnet client asking for /m/%2e%2e/app.js is
+  // seen as /app.js and fails the tailnet allowlist. Raw-socket check pins that.
+  const trav = await rawGet(s.port, "/m/%2e%2e/app.js");
+  assert.equal(trav.status, 200); // localhost: normalized to /app.js, desktop surface
+  const travDot = await rawGet(s.port, "/m/static/../../app.js");
+  assert.notEqual(travDot.status, 500);
+});
