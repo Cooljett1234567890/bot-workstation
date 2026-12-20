@@ -172,7 +172,7 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     keyInfo = {
       key,
       source: "file",
-      warning: "Using the local vault key file (libsecret/secret-tool is unavailable or has no master secret). Protect data/vault/key.",
+      warning: "Using the local vault key file (libsecret/secret-tool is unavailable or has no master secret). Keep data/vault/key private (mode 0600), or install libsecret / age for OS-backed protection.",
     };
     return keyInfo;
   }

@@ -1840,7 +1840,7 @@ function renderNeeds() {
       let card;
       if (item.kind === "approval") {
         card = needsCardEl({
-          cls: "blocked approval", tag: "approval", tagCls: "warn", who: botName(item.botId), when: item.at || item.createdAt,
+          cls: "blocked approval", tag: "Approval", tagCls: "warn", who: botName(item.botId), when: item.at || item.createdAt,
           text: item.title || item.tool || "A bot wants permission",
           meta: [item.tool ? `tool: ${item.tool}` : "", item.detail || ""].filter(Boolean).join(" · "),
         });
@@ -1854,7 +1854,7 @@ function renderNeeds() {
       } else if (item.kind === "delivery-failed") {
         const stopped = item.error === "stopped";
         card = needsCardEl({
-          cls: "blocked", tag: stopped ? "stopped" : "send failed", tagCls: stopped ? "warn" : "err",
+          cls: "blocked", tag: stopped ? "Stopped" : "Failed", tagCls: stopped ? "warn" : "err",
           who: item.botName || botName(item.botId), when: item.failedAt || item.at || item.updatedAt || item.createdAt,
           text: item.text || "", meta: stopped ? "Stopped before a reply was sent" : (item.error || "Delivery failed"), metaCls: stopped ? "warn" : "err",
         });
@@ -1881,7 +1881,7 @@ function renderNeeds() {
         card.appendChild(actions);
       } else {
         card = needsCardEl({
-          cls: "blocked", tag: item.kind === "routine-failed" ? "routine failed" : "blocked", tagCls: "err",
+          cls: "blocked", tag: item.kind === "routine-failed" ? "Routine failed" : "Blocked", tagCls: "err",
           who: item.botName || botName(item.botId), when: item.at || item.createdAt || item.lastRunAt,
           text: item.name || item.title || "Routine failed",
           meta: item.summary || item.error || item.lastResult || "", metaCls: "err",
@@ -1905,7 +1905,7 @@ function renderNeeds() {
   // 2. Working now (live queue / busy bots).
   needsSection(body, "Working now", n.working || [], (item) => {
     const card = needsCardEl({
-      cls: "working", tag: "working", tagCls: "info", who: item.botName || botName(item.botId), when: item.startedAt || item.since,
+      cls: "working", tag: "Working", tagCls: "info", who: item.botName || botName(item.botId), when: item.startedAt || item.since,
       text: item.activity || item.text || "Working…",
       meta: item.queueDepth ? `${item.queueDepth} queued behind this turn` : "currently running", 
     });
@@ -1928,7 +1928,7 @@ function renderNeeds() {
   // 3. Unread assistant replies.
   needsSection(body, "Unread", n.unread || [], (item) => {
     const card = needsCardEl({
-      cls: "unread", tag: "unread", tagCls: "info", who: item.botName || botName(item.botId), when: item.at,
+      cls: "unread", tag: "Unread", tagCls: "info", who: item.botName || botName(item.botId), when: item.at,
       text: item.text || item.preview || "(reply)",
       clickable: true,
       onClick: async () => {
@@ -2225,7 +2225,7 @@ async function renderVaultPane(r) {
   }
   h += `<div class="set-sec vault-sec">Add or replace a secret</div>
     <div class="set-card vault-form">
-      <label class="vault-field vault-field-name"><span>Secret name</span><input name="name" type="text" placeholder="OPENAI_API_KEY" autocomplete="off" spellcheck="false" aria-label="Secret name" /></label>
+      <label class="vault-field vault-field-name"><span>Secret name</span><input name="name" type="text" placeholder="MY_API_KEY" autocomplete="off" spellcheck="false" aria-label="Secret name" /></label>
       <label class="vault-field vault-field-value"><span>Value (write-only)</span><input name="value" type="password" placeholder="Paste a value" autocomplete="new-password" aria-label="Secret value" /></label>
       <button class="set-btn" data-vault-add>Save secret</button>
     </div>`;

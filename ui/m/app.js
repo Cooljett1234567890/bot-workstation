@@ -433,8 +433,8 @@ function renderNeeds() {
     </section>`);
   }
   if (n.working.length) {
-    sections.push(`<section class="section" aria-label="Working">
-      <div class="section-head"><h2 class="section-title">Working <span class="section-count">${n.working.length}</span></h2></div>
+    sections.push(`<section class="section" aria-label="Working now">
+      <div class="section-head"><h2 class="section-title">Working now <span class="section-count">${n.working.length}</span></h2></div>
       <div class="card-list">${n.working.map(renderWorkingCard).join("")}</div>
     </section>`);
   }
@@ -464,7 +464,7 @@ function renderNeeds() {
     </section>`);
   }
 
-  view.innerHTML = sections.join("");
+  view.innerHTML = `<div class="view-head"><h1>Needs you</h1><span>Live across all bots</span></div>` + sections.join("");
 }
 
 function renderBlockedCard(b) {
@@ -527,7 +527,7 @@ function renderUnreadCard(u) {
   const text = esc(u.text || "");
   const at = esc(fmtRel(u.at || u.createdAt));
   return `<button type="button" class="card clickable unread" data-action="open-unread" data-bot-id="${esc(u.botId || "")}" data-conversation-id="${esc(u.conversationId || "")}" data-message-id="${esc(u.messageId || u.id || "")}" aria-label="Open unread reply from ${name}">
-    <span class="card-top"><span class="card-title">${name}</span><span class="card-meta">${at}</span></span>
+    <span class="card-top"><span class="card-title"><span class="name-text">${name}</span><span class="kind-tag accent">Unread</span></span><span class="card-meta">${at}</span></span>
     <span class="card-body clamp">${text || "New reply"}</span>
   </button>`;
 }
@@ -560,7 +560,7 @@ function renderArtifactCard(a) {
   const kind = a.kind === "attachment" ? "attachment" : "workspace";
   return `<button type="button" class="card clickable artifact-card" data-action="open-artifact" data-bot-id="${esc(a.botId || "")}" data-rel-path="${esc(a.relPath || a.path || "")}" data-name="${name}" data-url="${esc(a.url || "")}" aria-label="Open artifact ${name}">
     <span class="artifact-icon" aria-hidden="true">${esc(artifactGlyph(a))}</span>
-    <span class="artifact-meta"><span class="artifact-name">${name}</span><span class="artifact-sub">${bot} · ${esc(kind)}${size ? ` · ${esc(size)}` : ""}</span></span>
+    <span class="artifact-meta"><span class="artifact-name">${name}</span><span class="artifact-sub">${bot}${size ? ` · ${esc(size)}` : ""}</span></span>
     <span class="chev" aria-hidden="true">›</span>
   </button>`;
 }
