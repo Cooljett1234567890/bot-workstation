@@ -77,16 +77,27 @@ jobs:
       - name: Set up Android SDK + NDK
         run: |
           set -euo pipefail
-          SDKMANAGER="$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | tail -1)"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          # Warm runners export ANDROID_SDK_ROOT/ANDROID_HOME as shell vars, which
+          # the workflow `env` context does not see; publish them for later steps.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | tail -1)"
+          {
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "SDKMANAGER=$SDKMANAGER"
+          } >> "$GITHUB_ENV"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
       - name: Install Android build packages
         run: |
           set -euo pipefail
           "$SDKMANAGER" --install "platform-tools" "platforms;android-36" \
             "build-tools;36.0.0" "ndk;28.2.13676358"
+          NDK_DIR="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* | tail -1)"
+          test -d "$NDK_DIR/toolchains" || { echo "NDK missing under $ANDROID_SDK_ROOT/ndk"; exit 1; }
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK $NDK_DIR"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -119,7 +130,6 @@ jobs:
 
       - name: Build APK
         env:
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/28.2.13676358
           CI: true
         run: |
           set -euo pipefail
