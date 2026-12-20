@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import dns from "node:dns";
 import { createVault } from "../core/vault.mjs";
 import { scrub } from "../core/util.mjs";
 
@@ -137,6 +138,31 @@ test("broker http blocks loopback/private destinations unless explicitly allowli
   const allowed = await v2.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "http", url: "http://127.0.0.1:1/", timeoutMs: 1000 } });
   assert.equal(allowed.ok, false);
   assert.doesNotMatch(String(allowed.error || ""), /blocked/i);
+});
+
+test("broker http pins the validated DNS address into the socket lookup", async () => {
+  const root = tmp(); const home = tmp();
+  const v = makeVault(root, home, { httpAllowHosts: ["pinned.localhost"] });
+  v.set("API_KEY", SENTINEL);
+  const bot = { id: "bot_a", vault: ["API_KEY"] };
+  let hostHeader = null;
+  const server = http.createServer((req, res) => { hostHeader = req.headers.host; res.end("pinned-ok"); });
+  await new Promise((r) => server.listen(0, "127.0.0.2", r));
+  const port = server.address().port;
+  const orig = dns.promises.lookup;
+  dns.promises.lookup = async (host) => {
+    assert.equal(host, "pinned.localhost");
+    return [{ address: "127.0.0.2", family: 4 }];
+  };
+  try {
+    const r = await v.useSecret({ botId: "bot_a", bot, name: "API_KEY", action: { type: "http", url: `http://pinned.localhost:${port}/pinned` } });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.body, "pinned-ok");
+    assert.match(String(hostHeader), /^pinned\.localhost:/);
+  } finally {
+    dns.promises.lookup = orig;
+    await new Promise((r) => server.close(r));
+  }
 });
 
 test("broker exec is template-only, injects env only, scrubs output, confines cwd", async () => {

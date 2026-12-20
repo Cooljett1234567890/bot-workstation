@@ -8,6 +8,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import net from "node:net";
 import dns from "node:dns";
+import http from "node:http";
+import https from "node:https";
 import { execFileSync, spawn } from "node:child_process";
 import { DATA, ensure, scrub, addSecretScrubber, log } from "./util.mjs";
 
@@ -444,13 +446,17 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     if (!local && url.protocol !== "https:") {
       return { ok: false, error: "https is required for non-local destinations" };
     }
-    if (!hostAllowed && !net.isIP(host)) {
-      // Resolve public names and block DNS that lands on internal ranges.
+    // Resolve once up front and pin the validated IP into the socket lookup so a
+    // second DNS answer cannot rebind the request onto an internal address.
+    let pinned = null;
+    if (!net.isIP(host)) {
       let addrs = [];
       try { addrs = await dns.promises.lookup(host, { all: true }); } catch { addrs = []; }
-      if (addrs.some((a) => isPrivateHost(a.address))) {
+      if (!addrs.length) return { ok: false, error: "destination could not be resolved" };
+      if (!hostAllowed && addrs.some((a) => isPrivateHost(a.address))) {
         return { ok: false, error: "destination blocked: host resolves to a loopback/private/link-local address" };
       }
+      pinned = addrs.find((a) => a.family === 4) || addrs[0];
     }
     const inject = act.inject && typeof act.inject === "object" ? act.inject : { in: "header", name: "Authorization", prefix: "Bearer " };
     const mode = inject.in === "query" ? "query" : "header";
@@ -471,14 +477,15 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     }
     const method = String(act.method || (body !== undefined ? "POST" : "GET")).toUpperCase();
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), Math.min(30000, Math.max(500, Number(act.timeoutMs) || 20000)));
+    const timeoutMs = Math.min(30000, Math.max(500, Number(act.timeoutMs) || 20000));
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { method, headers, body, signal: ctl.signal, redirect: "manual" });
-      const ab = await res.arrayBuffer();
-      const buf = ab.byteLength > MAX_BODY ? ab.slice(0, MAX_BODY) : ab;
-      const text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+      const res = await pinnedHttpRequest(url, { method, headers, body, signal: ctl.signal, pinned });
       const outHeaders = {};
-      for (const [k, v] of res.headers.entries()) outHeaders[k] = scrubText(scrub(v));
+      for (const [k, v] of Object.entries(res.headers || {})) {
+        if (v !== undefined) outHeaders[k] = scrubText(scrub(Array.isArray(v) ? v.join(", ") : String(v)));
+      }
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(res.body);
       return {
         ok: res.status >= 200 && res.status < 300,
         status: res.status,
@@ -490,6 +497,45 @@ export function createVault({ dataDir, homeDir, disableSecretTool, now, httpAllo
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  function pinnedHttpRequest(url, { method, headers, body, signal, pinned }) {
+    return new Promise((resolve, reject) => {
+      const mod = url.protocol === "https:" ? https : http;
+      const opts = { method, headers, signal };
+      if (pinned) {
+        opts.lookup = (_hostname, lookupOpts, cb) => {
+          if (lookupOpts && lookupOpts.all) cb(null, [{ address: pinned.address, family: pinned.family }]);
+          else cb(null, pinned.address, pinned.family);
+        };
+      }
+      if (url.protocol === "https:") opts.servername = normalizeHost(url.hostname);
+      let settled = false;
+      const finish = (fn, value) => { if (settled) return; settled = true; fn(value); };
+      const req = mod.request(url, opts, (res) => {
+        const chunks = [];
+        let total = 0;
+        res.on("data", (chunk) => {
+          if (total >= MAX_BODY) return;
+          const take = chunk.length > MAX_BODY - total ? chunk.subarray(0, MAX_BODY - total) : chunk;
+          chunks.push(take);
+          total += take.length;
+        });
+        res.on("end", () => finish(resolve, {
+          status: res.statusCode || 0,
+          headers: res.headers,
+          body: Buffer.concat(chunks),
+        }));
+        res.on("error", (err) => finish(reject, err));
+      });
+      req.on("error", (err) => finish(reject, err));
+      if (signal) {
+        if (signal.aborted) { try { req.destroy(new Error("request aborted")); } catch {} }
+        else signal.addEventListener("abort", () => { try { req.destroy(new Error("request aborted")); } catch {} }, { once: true });
+      }
+      if (body !== undefined && body !== null) req.write(body);
+      req.end();
+    });
   }
 
   function normalizeTemplates(raw) {

@@ -237,6 +237,12 @@ test("qrSvg is deterministic, differs by payload, and includes a quiet zone", (t
   }
 
   // Real readers must decode the generated QR payloads (quiet zone included).
+  const hasRsvg = spawnSync("rsvg-convert", ["--version"], { encoding: "utf8" }).status === 0;
+  const hasZbar = spawnSync("zbarimg", ["--version"], { encoding: "utf8" }).status === 0;
+  if (!hasRsvg || !hasZbar) {
+    t.skip("rsvg-convert and zbarimg are required for real QR decode checks");
+    return;
+  }
   const dir = tmpDir(t);
   for (const payload of [
     "https://box.tailnet.ts.net/m/#pair=ABCD2345",
