@@ -1,3 +1,4 @@
+THIS PROJECT HAS BEEN ARCHIVED AND WILL ONLY BE BROUGHT BACK IF I HIT 2 STARS
 # Bot Workstation
 
 **One desktop app. Many isolated bots — all on your own machine.**
